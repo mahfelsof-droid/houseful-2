@@ -1,0 +1,204 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Satoshi", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Satoshi", ui-sans-serif, system-ui, sans-serif;
+
+  /* Canvas & surfaces */
+  --color-paper: #f3f4f6;
+  --color-paper-2: #e9ebef;
+  --color-card: #ffffff;
+  --color-ink: #0b1220;
+  --color-ink-2: #3f4a5a;
+  --color-ink-3: #566170;
+  --color-line: #e4e7ec;
+  --color-line-2: #d0d5dd;
+
+  /* Brand green: positive states, fit, confirmations */
+  --color-pine: #0b6b57;
+  --color-pine-600: #0e7c66;
+  --color-pine-800: #08513f;
+  --color-pine-50: #e7f5f1;
+  --color-pine-100: #cdebe2;
+
+  /* Open places / primary call to action (electric blue) */
+  --color-clay: #2453ff;
+  --color-clay-600: #1a3bd0;
+  --color-clay-50: #eef2ff;
+  --color-clay-100: #dce4ff;
+
+  --color-butter: #ffd166;
+  --color-butter-50: #fff8e1;
+
+  --color-sky: #dcebea;
+  --color-warn: #8a5a00;
+  --color-warn-50: #fdf3dc;
+  --color-danger: #b42318;
+  --color-danger-50: #fdecea;
+
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --shadow-card: 0 1px 2px rgb(11 18 32 / 0.04), 0 1px 3px rgb(11 18 32 / 0.06);
+  --shadow-lift: 0 4px 8px rgb(11 18 32 / 0.04), 0 16px 40px -12px rgb(11 18 32 / 0.18);
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    letter-spacing: -0.005em;
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--color-clay);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: var(--color-butter);
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@layer components {
+  .eyebrow {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  .field-label {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    margin-bottom: 0.375rem;
+  }
+  .field {
+    width: 100%;
+    border-radius: 0.875rem;
+    border: 1px solid var(--color-line-2);
+    background: var(--color-card);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.9375rem;
+    color: var(--color-ink);
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .field:hover {
+    border-color: var(--color-ink-3);
+  }
+  .field:focus-visible {
+    outline: none;
+    border-color: var(--color-clay);
+    box-shadow: 0 0 0 3px var(--color-clay-100);
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+  .hint {
+    font-size: 0.8125rem;
+    color: var(--color-ink-3);
+    margin-top: 0.375rem;
+  }
+}
+
+/* Headings: bold, tight. Unlayered so it wins over weight utilities. */
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.028em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-rise {
+  animation: rise 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* ── Map markers (MapLibre) ───────────────────────────────────────── */
+.hf-pin {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--color-ink);
+  padding: 5px 10px;
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgb(11 18 32 / 0.25);
+  border: 2px solid #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 120ms;
+}
+.hf-pin:hover,
+.hf-pin:focus-visible {
+  transform: scale(1.08);
+  z-index: 2;
+}
+.hf-pin-area {
+  background: #fff;
+  color: var(--color-ink);
+  border: 2px dashed var(--color-clay);
+}
+.hf-pin-focus {
+  background: var(--color-clay);
+  color: #fff;
+  border: 2px solid #fff;
+  font-size: 14px;
+  padding: 6px 12px;
+}
+.hf-landmark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--color-ink);
+  background: #fff;
+  border-radius: 999px;
+  padding: 3px 10px 3px 3px;
+  box-shadow: 0 2px 6px rgb(11 18 32 / 0.2);
+  pointer-events: none;
+}
+.hf-landmark-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-butter);
+  color: var(--color-ink);
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
+}

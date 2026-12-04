@@ -1,0 +1,55 @@
+/**
+ * DEVELOPMENT-ONLY identity.
+ *
+ * The current user is read from the `hf_uid` cookie set by the demo entry
+ * screen or the persona switcher. This is NOT authentication: anyone can pick
+ * any demo persona. Replace `getSessionUserId` with a real auth provider
+ * (e.g. university SSO) before any production use. All authorization checks
+ * in services take the resolved user id, so they keep working unchanged.
+ */
+import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
+import { getDb } from "./db/client";
+import { users, profiles } from "./db/schema";
+
+export const SESSION_COOKIE = "hf_uid";
+
+export async function getSessionUserId(): Promise<string | null> {
+  const jar = await cookies();
+  const uid = jar.get(SESSION_COOKIE)?.value ?? null;
+  if (!uid) return null;
+  const db = getDb();
+  const u = db.select({ id: users.id }).from(users).where(eq(users.id, uid)).get();
+  return u?.id ?? null;
+}
+
+export class AuthError extends Error {
+  constructor(message = "Please choose a demo persona first.") {
+    super(message);
+    this.name = "AuthError";
+  }
+}
+
+export async function requireUserId(): Promise<string> {
+  const id = await getSessionUserId();
+  if (!id) throw new AuthError();
+  return id;
+}
+
+export async function getViewer() {
+  const id = await getSessionUserId();
+  if (!id) return null;
+  const db = getDb();
+  const p = db.select().from(profiles).where(eq(profiles.userId, id)).get();
+  return p ? { id, profile: p } : null;
+}
+
+export async function setSessionUser(userId: string) {
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, userId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
+}
+
+export async function clearSession() {
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+}

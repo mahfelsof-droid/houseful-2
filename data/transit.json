@@ -1,0 +1,248 @@
+{
+ "source": "transport.opendata.ch (Swiss public transport timetable)",
+ "queriedOn": "2026-11-26",
+ "timetableFor": "2026-11-30 07:45",
+ "assumptions": "Walking 80 m/min with a 1.3× detour factor; walk to the nearest stop is estimated from straight-line distance.",
+ "spaces": {
+  "vadian-corner": {
+   "fromStop": "St. Gallen, Bleicheli",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 6,
+   "totalMin": 8,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:51",
+   "walkOnlyMin": 13,
+   "precision": "street"
+  },
+  "bahnhof-balcony": {
+   "fromStop": "St. Gallen, Schibenertor",
+   "walkToStopMin": 1,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 2,
+   "totalMin": 3,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:45",
+   "walkOnlyMin": 9,
+   "precision": "street"
+  },
+  "gallus-old-town": {
+   "fromStop": "St. Gallen, Stiftsbezirk",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 10,
+   "totalMin": 12,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:47",
+   "walkOnlyMin": 13,
+   "precision": "street"
+  },
+  "konkordia-second-floor": {
+   "fromStop": "St. Gallen, Singenberg",
+   "walkToStopMin": 3,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 11,
+   "totalMin": 14,
+   "lines": [
+    "B2"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:48",
+   "walkOnlyMin": 17,
+   "precision": "street"
+  },
+  "wildegg-balcony": {
+   "fromStop": "St. Gallen, Kantonsschule",
+   "walkToStopMin": 4,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 12,
+   "totalMin": 16,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:45",
+   "walkOnlyMin": 18,
+   "precision": "street"
+  },
+  "schreiner-summer": {
+   "fromStop": "St. Gallen, Bleicheli",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 6,
+   "totalMin": 8,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:51",
+   "walkOnlyMin": 15,
+   "precision": "street"
+  },
+  "zwingli-furnished": {
+   "fromStop": "St. Gallen, Winkelriedstrasse",
+   "walkToStopMin": 4,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 3,
+   "totalMin": 7,
+   "lines": [
+    "B9"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:51",
+   "walkOnlyMin": 11,
+   "precision": "street"
+  },
+  "harfenberg-four": {
+   "fromStop": "St. Gallen, Karlstor",
+   "walkToStopMin": 1,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 11,
+   "totalMin": 12,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:46",
+   "walkOnlyMin": 16,
+   "precision": "street"
+  },
+  "east-three": {
+   "fromStop": "St. Gallen, Iddastrasse",
+   "walkToStopMin": 3,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 5,
+   "totalMin": 8,
+   "lines": [
+    "B9"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:52",
+   "walkOnlyMin": 28,
+   "precision": "area"
+  },
+  "east-maisonette": {
+   "fromStop": "St. Gallen, Hodlerstrasse",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 11,
+   "totalMin": 13,
+   "lines": [
+    "B6"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:47",
+   "walkOnlyMin": 30,
+   "precision": "area"
+  },
+  "north-spring-sublet": {
+   "fromStop": "St. Gallen, Sonne",
+   "walkToStopMin": 3,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 3,
+   "totalMin": 6,
+   "lines": [
+    "B9"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:54",
+   "walkOnlyMin": 18,
+   "precision": "area"
+  },
+  "centre-open-ended": {
+   "fromStop": "St. Gallen, Schibenertor",
+   "walkToStopMin": 4,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 2,
+   "totalMin": 6,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:45",
+   "walkOnlyMin": 11,
+   "precision": "area"
+  },
+  "innenstadt-three": {
+   "fromStop": "St. Gallen Marktplatz",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 6,
+   "totalMin": 8,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:51",
+   "walkOnlyMin": 10,
+   "precision": "area"
+  },
+  "rosenberg-view": {
+   "fromStop": "St. Gallen, Tigerberg",
+   "walkToStopMin": 4,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 2,
+   "totalMin": 6,
+   "lines": [
+    "B9"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:52",
+   "walkOnlyMin": 5,
+   "precision": "area"
+  },
+  "rosenberg-five": {
+   "fromStop": "St. Gallen, Müller-Friedberg",
+   "walkToStopMin": 1,
+   "toStop": "St. Gallen, Uni/Dufourstrasse",
+   "rideMin": 2,
+   "totalMin": 3,
+   "lines": [
+    "B5"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:45",
+   "walkOnlyMin": 3,
+   "precision": "area"
+  },
+  "noahs-semester-sublet": {
+   "fromStop": "St. Gallen, Heimatstrasse",
+   "walkToStopMin": 2,
+   "toStop": "St. Gallen, Uni/Gatterstrasse",
+   "rideMin": 10,
+   "totalMin": 12,
+   "lines": [
+    "B9"
+   ],
+   "transfers": 0,
+   "departuresInQuery": 4,
+   "firstDeparture": "07:47",
+   "walkOnlyMin": 23,
+   "precision": "area"
+  }
+ }
+}

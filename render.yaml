@@ -1,0 +1,13 @@
+# One-click hosting on Render (https://render.com): New → Blueprint → pick this repository.
+# Free plan: the demo database lives on the instance and is re-seeded automatically
+# whenever the service restarts or redeploys (demo data resets; nothing is lost that matters).
+services:
+  - type: web
+    name: houseful
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
