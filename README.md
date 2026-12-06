@@ -127,6 +127,14 @@ tests/                   Vitest suites
 
 See **[STATUS.md](./STATUS.md)**, **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**, and **[docs/OPERATIONS.md](./docs/OPERATIONS.md)** for architecture, ER & state diagrams, routes, Server Action contracts, deploy guides, and validation results.
 
+## Outsourced work (phase 2)
+
+Phase 2 was outsourced to a freelance developer, Alberto Ferrari: group requests, demo university verification, pagination, host management, shared UI components, ESLint and the `docs/` guides.
+
+- **His changes:** the commit "Phase 2 delivery (freelancer Alberto Ferrari)" in this repository's history.
+- **His report:** [docs/phase-2-freelancer-report.pdf](./docs/phase-2-freelancer-report.pdf).
+- **Our acceptance check:** we re-ran his delivery ourselves: typecheck clean, 67/67 unit tests, production build passing. One defect was sent back to him: group requests add co-applicants without asking them first.
+
 ## Data provenance (short version)
 
 - **14 Spaces** are built on publicly accessible St.Gallen listings (Flatfox, wgzimmer.ch, WG-Gesucht, tutti.ch), retrieved 22 Nov 2026 **via web-search results**: this build environment could not open those sites directly. Only facts stated in the results were recorded. URLs, retrieval date, advertised rent, availability and status are shown on each Space and on `/about`. House numbers and contact details are not stored.
