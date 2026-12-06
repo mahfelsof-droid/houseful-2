@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { nowIso } from "../db/client";
 import {
@@ -14,8 +14,9 @@ import { containsDate, rangesOverlap, todayIso, type DateRange } from "@/domain/
 import { freeIntervals, stayFit, type FitKind } from "@/domain/occupancy";
 import { evaluatePlace, placePasses, rulesPass, type EligibilityFilters } from "@/domain/eligibility";
 import { householdCompatibility, type HouseholdResult } from "@/domain/matching";
-import { HOLDING_STATUSES, ACTIVE_STATUSES, type ApplicationStatus } from "@/domain/applications";
+import { ACTIVE_STATUSES, type ApplicationStatus } from "@/domain/applications";
 import { HSG_MAIN_BUILDING, MAIN_STATION, straightLineKm } from "../adapters";
+import { commuteFor } from "@/lib/transit";
 import { getPublicProfiles, loadPreferences, type PublicProfile } from "./profiles";
 import { reviews } from "../db/schema";
 import { notFound } from "./errors";
@@ -151,9 +152,25 @@ function distanceKm(s: SpaceRow, to: { lat: number; lng: number } = HSG_MAIN_BUI
 
 export interface DiscoveryFilters extends EligibilityFilters {
   q?: string | null;
+  area?: string | null;
+  minRent?: number | null;
+  maxCommuteMin?: number | null;
   minPlaces?: number | null;
-  sort?: "match" | "rent" | "available" | null;
+  sort?: "match" | "rent" | "available" | "commute" | null;
   savedOnly?: boolean;
+  page?: number | null;
+  pageSize?: number | null;
+  paginate?: boolean;
+}
+
+export interface DiscoveryMapPoint {
+  id: string;
+  slug: string;
+  name: string;
+  area: string;
+  photo: string | null;
+  minRent: number | null;
+  geo: { lat: number; lng: number; precision: "street" | "area" };
 }
 
 export interface SpaceCard {
@@ -185,19 +202,89 @@ export interface SpaceCard {
 
 export interface DiscoveryResult {
   cards: SpaceCard[];
+  allMapPoints: DiscoveryMapPoint[];
+  availableAreas: string[];
   refDate: string;
   totalPublished: number;
+  totalMatched: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+function escapeLike(token: string): string {
+  return token.replace(/[\\%_]/g, "\\$&");
 }
 
 export function discoverSpaces(db: DB, viewerId: string, f: DiscoveryFilters, today = todayIso()): DiscoveryResult {
-  const all = db.select().from(spaces).where(eq(spaces.published, true)).all();
-  const graphs = loadGraphs(db, all);
-  const stay: DateRange | null = f.stay ?? null;
-  const refDate = stay?.start && stay.start > today ? stay.start : today;
+  const publishedMeta = db.select({ id: spaces.id, area: spaces.area }).from(spaces).where(eq(spaces.published, true)).all();
+  const totalPublished = publishedMeta.length;
+  const availableAreas = [...new Set(publishedMeta.map((s) => s.area).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
   const savedIds = new Set(
     db.select({ id: savedSpaces.spaceId }).from(savedSpaces).where(eq(savedSpaces.userId, viewerId)).all().map((r) => r.id),
   );
+
+  const stay: DateRange | null = f.stay ?? null;
+  const refDate = stay?.start && stay.start > today ? stay.start : today;
+  const pageSize = Math.max(1, Math.min(50, f.pageSize ?? 12));
+  const paginate = f.paginate !== false;
+
+  // Build SQL-side filter conditions before hydrating graphs.
+  const conditions: SQL[] = [eq(spaces.published, true)];
+  if (f.savedOnly) {
+    if (savedIds.size === 0) {
+      return { cards: [], allMapPoints: [], availableAreas, refDate, totalPublished, totalMatched: 0, page: 1, pageSize, totalPages: 1 };
+    }
+    conditions.push(inArray(spaces.id, [...savedIds]));
+  }
+  if (f.area?.trim()) {
+    conditions.push(sql`lower(${spaces.area}) = ${f.area.trim().toLowerCase()}`);
+  }
+  const tokens = (f.q ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6);
+  for (const tok of tokens) {
+    const pattern = `%${escapeLike(tok)}%`;
+    const matchToken = or(
+      sql`lower(${spaces.name}) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(${spaces.tagline}) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(${spaces.area}) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(coalesce(${spaces.street}, '')) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(${spaces.postcode}) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(${spaces.description}) LIKE ${pattern} ESCAPE '\\'`,
+      sql`lower(coalesce(${listingProvenance.platform}, '')) LIKE ${pattern} ESCAPE '\\'`,
+    );
+    if (matchToken) conditions.push(matchToken);
+  }
+  if (f.smokeFree) conditions.push(sql`json_extract(${spaces.rules}, '$.smokingIndoors') IN ('no', 'balcony')`);
+  if (f.guestsWelcome) conditions.push(sql`json_extract(${spaces.rules}, '$.overnightGuests') = 'yes'`);
+  if (f.petsAllowed) conditions.push(sql`json_extract(${spaces.rules}, '$.pets') = 'yes'`);
+
+  const roomSub: SQL[] = [
+    sql`r.space_id = ${spaces.id}`,
+    sql`ap.room_id = r.id`,
+    sql`ap.status = 'open'`,
+    sql`(ap.end_date IS NULL OR ap.end_date >= ${today})`,
+  ];
+  if (f.maxRent) roomSub.push(sql`r.rent_chf <= ${f.maxRent}`);
+  if (f.minRent) roomSub.push(sql`r.rent_chf >= ${f.minRent}`);
+  if (f.furnishedOnly) roomSub.push(sql`r.furnished IN ('furnished', 'partly')`);
+  conditions.push(sql`EXISTS (SELECT 1 FROM rooms r INNER JOIN availability_periods ap ON ${sql.join(roomSub, sql` AND `)})`);
+
+  const candidateSpaces = db
+    .select({ space: spaces })
+    .from(spaces)
+    .leftJoin(listingProvenance, eq(listingProvenance.spaceId, spaces.id))
+    .where(and(...conditions))
+    .all()
+    .map((r) => r.space);
+
+  const graphs = loadGraphs(db, candidateSpaces);
+
   const myApps = db
     .select({ spaceId: applications.spaceId, status: applications.status })
     .from(applications)
@@ -210,23 +297,33 @@ export function discoverSpaces(db: DB, viewerId: string, f: DiscoveryFilters, to
   const profilesById = getPublicProfiles(db, [...allResidentIds, viewerId]);
   const viewerPrefs = loadPreferences(db, [viewerId]).get(viewerId) ?? {};
 
-  const reviewRows = db.select({ spaceId: reviews.spaceId, rating: reviews.rating }).from(reviews).where(eq(reviews.kind, "space")).all();
+  const candidateIds = candidateSpaces.map((s) => s.id);
+  const reviewRows = candidateIds.length
+    ? db
+        .select({ spaceId: reviews.spaceId, rating: reviews.rating })
+        .from(reviews)
+        .where(and(eq(reviews.kind, "space"), inArray(reviews.spaceId, candidateIds)))
+        .all()
+    : [];
   const ratingFor = (id: string) => {
     const r = reviewRows.filter((x) => x.spaceId === id);
     return r.length ? { average: Math.round((r.reduce((a, x) => a + x.rating, 0) / r.length) * 10) / 10, count: r.length } : null;
   };
-  const q = f.q?.trim().toLowerCase();
+
   const cards: SpaceCard[] = [];
   for (const g of graphs) {
     const s = g.space;
-    if (f.savedOnly && !savedIds.has(s.id)) continue;
-    if (q) {
-      const hay = [s.name, s.tagline, s.area, s.street, s.postcode, s.description, g.provenance?.platform].join(" ").toLowerCase();
-      if (!hay.includes(q)) continue;
-    }
     if (!rulesPass(s.rules, f)) continue;
+    if (f.maxCommuteMin) {
+      const mins = commuteFor(s.slug)?.minutes;
+      if (mins == null || mins > f.maxCommuteMin) continue;
+    }
     const allPlaces = placesFor(g, stay, today);
-    const eligible = allPlaces.filter((p) => placePasses(evaluatePlace({ rentChf: p.rentChf, free: p.free, furnished: p.furnished }, f)));
+    const eligible = allPlaces.filter(
+      (p) =>
+        placePasses(evaluatePlace({ rentChf: p.rentChf, free: p.free, furnished: p.furnished }, f)) &&
+        (!f.minRent || p.rentChf >= f.minRent),
+    );
     if (eligible.length < Math.max(1, f.minPlaces ?? 1)) continue;
 
     const res = residentIdsBySpace.get(s.id)!;
@@ -277,6 +374,7 @@ export function discoverSpaces(db: DB, viewerId: string, f: DiscoveryFilters, to
   const sort = f.sort ?? "match";
   cards.sort((a, b) => {
     if (sort === "rent") return (a.minRent ?? 1e9) - (b.minRent ?? 1e9) || a.name.localeCompare(b.name);
+    if (sort === "commute") return (commuteFor(a.slug)?.minutes ?? 999) - (commuteFor(b.slug)?.minutes ?? 999) || a.name.localeCompare(b.name);
     if (sort === "available") {
       const fa = a.places[0]?.availableFrom ?? "9999";
       const fb = b.places[0]?.availableFrom ?? "9999";
@@ -285,7 +383,25 @@ export function discoverSpaces(db: DB, viewerId: string, f: DiscoveryFilters, to
     return scoreOf(b) - scoreOf(a) || (a.minRent ?? 1e9) - (b.minRent ?? 1e9) || a.name.localeCompare(b.name);
   });
 
-  return { cards, refDate, totalPublished: all.length };
+  const allMapPoints: DiscoveryMapPoint[] = cards
+    .filter((c) => c.geo)
+    .map((c) => ({
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      area: c.area,
+      photo: c.photo?.src ?? null,
+      minRent: c.minRent,
+      geo: c.geo!,
+    }));
+
+  const totalMatched = cards.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / pageSize));
+  const requestedPage = Number.isFinite(f.page) && (f.page ?? 0) >= 1 ? Math.floor(f.page!) : 1;
+  const page = Math.min(requestedPage, totalPages);
+  const pagedCards = paginate ? cards.slice((page - 1) * pageSize, page * pageSize) : cards;
+
+  return { cards: pagedCards, allMapPoints, availableAreas, refDate, totalPublished, totalMatched, page, pageSize, totalPages };
 }
 
 // ── Space detail ──────────────────────────────────────────────────────────
@@ -308,7 +424,7 @@ export interface SpaceDetail {
   viewerPrefsAnswered: number;
   saved: boolean;
   viewerRelation: "host" | "member" | null;
-  activeApplication: { id: string; status: ApplicationStatus; periodId: string } | null;
+  activeApplication: { id: string; status: ApplicationStatus; periodId: string; groupId: string | null } | null;
   distanceKm: number | null;
   stationKm: number | null;
 }
@@ -364,7 +480,7 @@ export function getSpaceDetail(db: DB, viewerId: string, slug: string, date?: st
     .where(and(eq(savedSpaces.userId, viewerId), eq(savedSpaces.spaceId, s.id)))
     .get();
   const app = db
-    .select({ id: applications.id, status: applications.status, periodId: applications.periodId })
+    .select({ id: applications.id, status: applications.status, periodId: applications.periodId, groupId: applications.groupId })
     .from(applications)
     .where(and(eq(applications.spaceId, s.id), eq(applications.applicantId, viewerId), inArray(applications.status, [...ACTIVE_STATUSES, "confirmed"] as ApplicationStatus[])))
     .get();
@@ -413,5 +529,3 @@ export function toggleSaved(db: DB, viewerId: string, spaceId: string): boolean 
   db.insert(savedSpaces).values({ userId: viewerId, spaceId, createdAt: nowIso() }).run();
   return true;
 }
-
-export { HOLDING_STATUSES };

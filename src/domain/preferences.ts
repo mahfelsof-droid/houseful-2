@@ -94,8 +94,3 @@ export function describeAnswer(key: DimensionKey, answer: PreferenceAnswer | nul
   if (answer.kind === "flexible") return "Flexible";
   return DIMENSIONS[key].options[answer.value] ?? "Not answered";
 }
-
-export function isValidAnswer(key: DimensionKey, answer: PreferenceAnswer): boolean {
-  if (answer.kind === "flexible") return true;
-  return Number.isInteger(answer.value) && answer.value >= 0 && answer.value < DIMENSIONS[key].options.length;
-}

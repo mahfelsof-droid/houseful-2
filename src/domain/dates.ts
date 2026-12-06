@@ -21,10 +21,6 @@ export function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function compareIso(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 /** Inclusive overlap of two ranges, either of which may be open-ended. */
 export function rangesOverlap(a: DateRange, b: DateRange): boolean {
   const aEndsBeforeB = a.end !== null && a.end < b.start;
@@ -38,10 +34,6 @@ export function rangeContains(outer: DateRange, inner: DateRange): boolean {
   if (outer.end === null) return true;
   if (inner.end === null) return false;
   return inner.end <= outer.end;
-}
-
-export function isValidRange(r: DateRange): boolean {
-  return isIsoDate(r.start) && (r.end === null || (isIsoDate(r.end) && r.end >= r.start));
 }
 
 export function containsDate(r: DateRange, iso: string): boolean {

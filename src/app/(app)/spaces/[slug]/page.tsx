@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { getSessionUserId, requirePageUserId } from "@/server/auth";
 import { getSpaceDetail, type SpaceDetail, type PlaceView } from "@/server/services/spaces";
 import { DomainError } from "@/server/services/errors";
 import { Roster, FillMeter } from "@/components/roster";
@@ -16,7 +16,7 @@ import { ReviewForm } from "@/components/client/review-form";
 import { spaceReviewAction } from "@/app/actions";
 import { LANDMARKS, SPACE_GEO } from "@data/geo";
 import { ProvenanceBadge } from "@/components/space-card";
-import { Avatar, Badge, Card, Dl, LinkButton, Notice, SectionTitle, buttonClass } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Dl, Input, LinkButton, Notice, SectionTitle, buttonClass } from "@/components/ui";
 import { FURNISHED, formatDate, money, cx } from "@/lib/format";
 import { STATUS_LABEL } from "@/domain/applications";
 import type { PairResult } from "@/domain/matching";
@@ -27,7 +27,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Cigarette, Moon, PawPrint, Users, 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ date?: string }> };
 
 async function load(slug: string, date?: string) {
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   try {
     return { uid, d: getSpaceDetail(getDb(), uid, slug, date) };
   } catch (e) {
@@ -38,8 +38,14 @@ async function load(slug: string, date?: string) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const { d } = await load(slug);
-  return { title: d.space.name };
+  const uid = await getSessionUserId();
+  if (!uid) return { title: "Space" };
+  try {
+    const d = getSpaceDetail(getDb(), uid, slug);
+    return { title: d.space.name };
+  } catch {
+    return { title: "Space" };
+  }
 }
 
 const SMOKING = { no: "No smoking indoors", balcony: "Smoking on the balcony only", yes: "Smoking allowed indoors", unknown: "Smoking rule not stated" };
@@ -120,9 +126,9 @@ export default async function SpacePage({ params, searchParams }: Props) {
                   <label htmlFor="date" className="text-xs font-semibold text-ink-2">
                     Show household on
                   </label>
-                  <input id="date" type="date" name="date" defaultValue={d.date} className="field h-10 py-1.5 text-sm" />
+                  <Input id="date" type="date" name="date" defaultValue={d.date} className="h-10 py-1.5 text-sm" />
                 </div>
-                <button className={buttonClass("secondary", "md")}>Update</button>
+                <Button type="submit" variant="secondary">Update</Button>
               </form>
             </div>
             <Roster slots={d.roster} slug={s.slug} individual={individual} viewerId={uid} canRequest={canRequest} date={d.date} ratings={ratings} />
@@ -293,7 +299,7 @@ export default async function SpacePage({ params, searchParams }: Props) {
                 <p className="text-sm text-ink-2">
                   Your request: <span className="font-semibold text-ink">{STATUS_LABEL[d.activeApplication.status]}</span>
                 </p>
-                <LinkButton href={`/requests/${d.activeApplication.id}`} size="lg" className="w-full">
+                <LinkButton href={d.activeApplication.groupId ? `/requests/group/${d.activeApplication.groupId}` : `/requests/${d.activeApplication.id}`} size="lg" className="w-full">
                   View your request
                 </LinkButton>
               </div>
@@ -310,9 +316,14 @@ export default async function SpacePage({ params, searchParams }: Props) {
                 Request to join <ArrowRight aria-hidden className="size-4" />
               </LinkButton>
             ) : openPlaces.length > 1 ? (
-              <a href="#places" className={buttonClass("clay", "lg", "w-full")}>
-                Request to join <ArrowRight aria-hidden className="size-4" />
-              </a>
+              <div className="space-y-2">
+                <a href="#places" className={buttonClass("clay", "lg", "w-full")}>
+                  Request to join <ArrowRight aria-hidden className="size-4" />
+                </a>
+                <LinkButton href={`/spaces/${s.slug}/request/group`} variant="secondary" className="w-full">
+                  <Users aria-hidden className="size-4" /> Apply with friends (2+ places)
+                </LinkButton>
+              </div>
             ) : (
               <p className="text-sm text-ink-3">No open places to request.</p>
             )}
@@ -343,7 +354,7 @@ export default async function SpacePage({ params, searchParams }: Props) {
               <p className="text-xs text-ink-2">{openPlaces.length} open place{openPlaces.length === 1 ? "" : "s"} · from {formatDate(openPlaces[0].availableFrom)}</p>
             </div>
             {d.activeApplication ? (
-              <LinkButton href={`/requests/${d.activeApplication.id}`}>View request</LinkButton>
+              <LinkButton href={d.activeApplication.groupId ? `/requests/group/${d.activeApplication.groupId}` : `/requests/${d.activeApplication.id}`}>View request</LinkButton>
             ) : openPlaces.length === 1 ? (
               <LinkButton href={`/spaces/${s.slug}/request/${openPlaces[0].periodId}?date=${d.date}`} variant="clay">
                 Request to join

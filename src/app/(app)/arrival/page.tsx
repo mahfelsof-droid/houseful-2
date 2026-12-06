@@ -1,10 +1,10 @@
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { shopAccess, listProducts, getBasket, listOrders } from "@/server/services/shop";
 import { placeOrderAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/client/action-form";
 import { QuantityControl } from "@/components/client/quantity";
-import { Badge, Card, DemoTag, LinkButton, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { Badge, Card, DemoTag, Field, Input, LinkButton, Notice, PageHeader, SectionTitle } from "@/components/ui";
 import { formatDate, formatTimestamp, money, cx } from "@/lib/format";
 import { Lock, Package, RefreshCw, Users, Check, Snowflake } from "lucide-react";
 
@@ -18,7 +18,7 @@ const MODEL = {
 
 export default async function ArrivalPage({ searchParams }: { searchParams: Promise<{ ordered?: string }> }) {
   const { ordered } = await searchParams;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   const access = shopAccess(db, uid);
   const products = listProducts(db);
@@ -125,12 +125,9 @@ export default async function ArrivalPage({ searchParams }: { searchParams: Prom
                   <span className="tabular-nums">{money(basket.total)}</span>
                 </div>
                 <ActionForm action={placeOrderAction} className="mt-4 space-y-3">
-                  <div>
-                    <label htmlFor="deliveryNote" className="text-xs font-semibold text-ink-2">
-                      Note for the room set-up (optional)
-                    </label>
-                    <input id="deliveryNote" name="deliveryNote" maxLength={200} className="field" placeholder="e.g. Leave on the desk" />
-                  </div>
+                  <Field id="deliveryNote" label="Note for the room set-up (optional)" labelClassName="text-xs font-semibold text-ink-2">
+                    <Input id="deliveryNote" name="deliveryNote" maxLength={200} placeholder="e.g. Leave on the desk" />
+                  </Field>
                   <SubmitButton className="w-full" size="lg">
                     Place demo order
                   </SubmitButton>

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { getHostSpace } from "@/server/services/host";
 import { DomainError } from "@/server/services/errors";
-import { saveRoomAction, addPeriodAction, closePeriodAction } from "@/app/actions";
+import { saveRoomAction, addPeriodAction, closePeriodAction, endMembershipAction } from "@/app/actions";
 import { ActionForm, ActionButton, SubmitButton } from "@/components/client/action-form";
 import { SpaceForm } from "@/components/client/space-form";
-import { Badge, Card, LinkButton, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { Badge, Card, Field, Input, LinkButton, Notice, PageHeader, SectionTitle, Select } from "@/components/ui";
 import { addDays, todayIso } from "@/domain/dates";
 import { formatDate, money, cx, FURNISHED } from "@/lib/format";
 import { ArrowLeft, Plus } from "lucide-react";
@@ -19,7 +19,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export default async function ManageSpacePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string }> }) {
   const { id } = await params;
   const { created } = await searchParams;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   let data;
   try {
     data = getHostSpace(getDb(), uid, id);
@@ -129,10 +129,23 @@ export default async function ManageSpacePage({ params, searchParams }: { params
                 </div>
 
                 {occupancy.length > 0 && (
-                  <ul className="text-sm text-ink-2">
+                  <ul className="space-y-2 text-sm text-ink-2">
                     {occupancy.map((m) => (
-                      <li key={m.id}>
-                        <span className="font-medium text-ink">{m.name}</span> · {m.role.replace("_", " ")} · {formatDate(m.startDate)} – {m.endDate ? formatDate(m.endDate) : "open-ended"}
+                      <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-paper px-3 py-2">
+                        <span>
+                          <span className="font-medium text-ink">{m.name}</span> · {m.role.replace("_", " ")} · {formatDate(m.startDate)} – {m.endDate ? formatDate(m.endDate) : "open-ended"}
+                        </span>
+                        {m.role !== "main_tenant" && (
+                          <details className="text-right">
+                            <summary className="cursor-pointer text-xs font-semibold text-danger hover:underline">End membership</summary>
+                            <ActionForm action={endMembershipAction.bind(null, m.id)} className="mt-2 flex flex-wrap items-end justify-end gap-2" showSuccess>
+                              <Field id={`em-${m.id}`} label="End date" labelClassName="text-[11px] font-semibold text-ink-2">
+                                <Input id={`em-${m.id}`} type="date" name="endDate" min={m.startDate} defaultValue={today >= m.startDate ? today : m.startDate} className="h-8 px-2 py-1 text-xs" />
+                              </Field>
+                              <SubmitButton variant="danger" size="sm">Confirm end</SubmitButton>
+                            </ActionForm>
+                          </details>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -170,33 +183,21 @@ export default async function ManageSpacePage({ params, searchParams }: { params
                     <ActionForm action={addPeriodAction} className="space-y-3 px-4 pb-4" showSuccess>
                       <input type="hidden" name="roomId" value={room.id} />
                       <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-xs font-semibold text-ink-2" htmlFor={`ps-${room.id}`}>
-                            From
-                          </label>
-                          <input id={`ps-${room.id}`} type="date" name="startDate" required min={today} className="field" />
-                        </div>
-                        <div>
-                          <label className="text-xs font-semibold text-ink-2" htmlFor={`pe-${room.id}`}>
-                            Until (optional)
-                          </label>
-                          <input id={`pe-${room.id}`} type="date" name="endDate" min={today} className="field" />
-                        </div>
-                        <div>
-                          <label className="text-xs font-semibold text-ink-2" htmlFor={`pk-${room.id}`}>
-                            Type
-                          </label>
-                          <select id={`pk-${room.id}`} name="kind" className="field">
+                        <Field id={`ps-${room.id}`} label="From" labelClassName="text-xs font-semibold text-ink-2">
+                          <Input id={`ps-${room.id}`} type="date" name="startDate" required min={today} />
+                        </Field>
+                        <Field id={`pe-${room.id}`} label="Until (optional)" labelClassName="text-xs font-semibold text-ink-2">
+                          <Input id={`pe-${room.id}`} type="date" name="endDate" min={today} />
+                        </Field>
+                        <Field id={`pk-${room.id}`} label="Type" labelClassName="text-xs font-semibold text-ink-2">
+                          <Select id={`pk-${room.id}`} name="kind">
                             <option value="sublet">Sublet</option>
                             <option value="permanent">Open-ended</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs font-semibold text-ink-2" htmlFor={`pm-${room.id}`}>
-                            Min. stay (months)
-                          </label>
-                          <input id={`pm-${room.id}`} type="number" name="minStayMonths" min={1} max={36} className="field" />
-                        </div>
+                          </Select>
+                        </Field>
+                        <Field id={`pm-${room.id}`} label="Min. stay (months)" labelClassName="text-xs font-semibold text-ink-2">
+                          <Input id={`pm-${room.id}`} type="number" name="minStayMonths" min={1} max={36} />
+                        </Field>
                       </div>
                       <SubmitButton size="sm">Open place</SubmitButton>
                     </ActionForm>
@@ -252,53 +253,32 @@ function RoomFields({ spaceId, room }: { spaceId: string; room: { id: string; na
       <input type="hidden" name="spaceId" value={spaceId} />
       {room && <input type="hidden" name="roomId" value={room.id} />}
       <div className="grid grid-cols-2 gap-2">
-        <div className="col-span-2">
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rn-${k}`}>
-            Room name
-          </label>
-          <input id={`rn-${k}`} name="name" required defaultValue={room?.name} className="field" />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rr-${k}`}>
-            Rent / month (CHF)
-          </label>
-          <input id={`rr-${k}`} name="rentChf" type="number" required min={100} defaultValue={room?.rentChf} className="field" />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rd-${k}`}>
-            Deposit (CHF)
-          </label>
-          <input id={`rd-${k}`} name="depositChf" type="number" min={0} defaultValue={room?.depositChf ?? ""} className="field" />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rs-${k}`}>
-            Size (m²)
-          </label>
-          <input id={`rs-${k}`} name="sizeM2" type="number" min={4} defaultValue={room?.sizeM2 ?? ""} className="field" />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rf-${k}`}>
-            Furnishing
-          </label>
-          <select id={`rf-${k}`} name="furnished" defaultValue={room?.furnished ?? "furnished"} className="field">
+        <Field id={`rn-${k}`} label="Room name" labelClassName="text-xs font-semibold text-ink-2" className="col-span-2">
+          <Input id={`rn-${k}`} name="name" required defaultValue={room?.name} />
+        </Field>
+        <Field id={`rr-${k}`} label="Rent / month (CHF)" labelClassName="text-xs font-semibold text-ink-2">
+          <Input id={`rr-${k}`} name="rentChf" type="number" required min={100} defaultValue={room?.rentChf} />
+        </Field>
+        <Field id={`rd-${k}`} label="Deposit (CHF)" labelClassName="text-xs font-semibold text-ink-2">
+          <Input id={`rd-${k}`} name="depositChf" type="number" min={0} defaultValue={room?.depositChf ?? ""} />
+        </Field>
+        <Field id={`rs-${k}`} label="Size (m²)" labelClassName="text-xs font-semibold text-ink-2">
+          <Input id={`rs-${k}`} name="sizeM2" type="number" min={4} defaultValue={room?.sizeM2 ?? ""} />
+        </Field>
+        <Field id={`rf-${k}`} label="Furnishing" labelClassName="text-xs font-semibold text-ink-2">
+          <Select id={`rf-${k}`} name="furnished" defaultValue={room?.furnished ?? "furnished"}>
             <option value="furnished">Furnished</option>
             <option value="partly">Partly furnished</option>
             <option value="unfurnished">Unfurnished</option>
             <option value="unknown">Not stated</option>
-          </select>
-        </div>
-        <div className="col-span-2">
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`ra-${k}`}>
-            Amenities (comma-separated)
-          </label>
-          <input id={`ra-${k}`} name="amenities" defaultValue={room?.amenities.join(", ")} className="field" />
-        </div>
-        <div className="col-span-2">
-          <label className="text-xs font-semibold text-ink-2" htmlFor={`rds-${k}`}>
-            Description
-          </label>
-          <input id={`rds-${k}`} name="description" defaultValue={room?.description} className="field" />
-        </div>
+          </Select>
+        </Field>
+        <Field id={`ra-${k}`} label="Amenities (comma-separated)" labelClassName="text-xs font-semibold text-ink-2" className="col-span-2">
+          <Input id={`ra-${k}`} name="amenities" defaultValue={room?.amenities.join(", ")} />
+        </Field>
+        <Field id={`rds-${k}`} label="Description" labelClassName="text-xs font-semibold text-ink-2" className="col-span-2">
+          <Input id={`rds-${k}`} name="description" defaultValue={room?.description} />
+        </Field>
       </div>
       <SubmitButton size="sm">{room ? "Save room" : "Add room"}</SubmitButton>
     </ActionForm>

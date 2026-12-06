@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { Logo } from "@/components/logo";
-import { buttonClass } from "@/components/ui";
+import { LinkButton } from "@/components/ui";
 
 export default function NotFound() {
   return (
@@ -8,9 +7,9 @@ export default function NotFound() {
       <Logo />
       <h1 className="display mt-8 text-3xl font-medium">This page doesn&apos;t exist</h1>
       <p className="mt-2 text-ink-2">The Space, request or conversation may have been removed — or the demo data was reset.</p>
-      <Link href="/" className={buttonClass("primary", "md", "mt-6")}>
+      <LinkButton href="/" className="mt-6">
         Back to Discover
-      </Link>
+      </LinkButton>
     </main>
   );
 }

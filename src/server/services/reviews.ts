@@ -37,9 +37,9 @@ function startedMemberships(db: DB, userId: string, today: string): MRow[] {
   return db
     .select()
     .from(memberships)
-    .where(and(eq(memberships.userId, userId), eq(memberships.status, "active")))
+    .where(and(eq(memberships.userId, userId), inArray(memberships.status, ["active", "ended"])))
     .all()
-    .filter((m) => m.startDate <= today);
+    .filter((m) => m.startDate <= today && (!m.endDate || m.endDate >= m.startDate));
 }
 
 /** The Space where two people lived together (already started), or null. */

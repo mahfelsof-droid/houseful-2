@@ -8,14 +8,75 @@
  */
 
 // University verification (e.g. HSG e-mail / SWITCH edu-ID in future)
+export type VerificationStatus = "unverified" | "pending" | "verified";
+
+export interface UniversityVerificationResult {
+  status: VerificationStatus;
+  institution: string | null;
+  domain: string | null;
+  isDemo: boolean;
+}
+
 export interface UniversityVerifier {
   readonly name: string;
-  status(userId: string): Promise<"unverified">;
+  readonly isDemo: boolean;
+  recognisedInstitution(email: string): { domain: string; institution: string } | null;
+  issueCode(userId: string, email: string): string;
+  verifyCode(expected: string, submitted: string): boolean;
+  status(record: { status: VerificationStatus; institutionLabel: string | null; domain: string | null } | null): UniversityVerificationResult;
 }
+
+const UNI_DOMAINS: Record<string, string> = {
+  "student.unisg.ch": "University of St.Gallen (HSG)",
+  "unisg.ch": "University of St.Gallen (HSG)",
+  "ost.ch": "OST Eastern Switzerland University",
+  "ethz.ch": "ETH Zurich",
+  "student.ethz.ch": "ETH Zurich",
+  "uzh.ch": "University of Zurich",
+  "unibas.ch": "University of Basel",
+  "epfl.ch": "EPFL",
+  "unibe.ch": "University of Bern",
+  "unil.ch": "University of Lausanne",
+  "usi.ch": "USI Lugano",
+  "unifr.ch": "University of Fribourg",
+  "hslu.ch": "Lucerne University (HSLU)",
+  "zhaw.ch": "ZHAW",
+};
+
 export const universityVerifier: UniversityVerifier = {
-  name: "none (demo)",
-  async status() {
-    return "unverified";
+  name: "Demo university email code (no email sent)",
+  isDemo: true,
+  recognisedInstitution(email: string) {
+    const at = email.trim().toLowerCase().lastIndexOf("@");
+    if (at < 1) return null;
+    const domain = email.trim().toLowerCase().slice(at + 1);
+    if (UNI_DOMAINS[domain]) return { domain, institution: UNI_DOMAINS[domain] };
+    for (const [k, label] of Object.entries(UNI_DOMAINS)) {
+      if (domain.endsWith(`.${k}`)) return { domain, institution: label };
+    }
+    if (/\.edu(\.[a-z]{2})?$/.test(domain) || /\.ac\.[a-z]{2}$/.test(domain)) {
+      return { domain, institution: `Partner university (${domain})` };
+    }
+    return null;
+  },
+  issueCode(userId: string, email: string) {
+    let h = 2166136261;
+    for (const ch of `${userId}:${email.trim().toLowerCase()}`) {
+      h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    }
+    return String(100000 + (Math.abs(h) % 900000));
+  },
+  verifyCode(expected: string, submitted: string) {
+    return expected.trim() === submitted.trim();
+  },
+  status(record) {
+    if (!record) return { status: "unverified", institution: null, domain: null, isDemo: true };
+    return {
+      status: record.status,
+      institution: record.institutionLabel,
+      domain: record.domain,
+      isDemo: true,
+    };
   },
 };
 

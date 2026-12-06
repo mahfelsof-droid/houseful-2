@@ -45,6 +45,19 @@ export const preferences = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.dimension] })],
 );
 
+/** University verification record (demo email-code flow behind UniversityVerifier adapter). */
+export const universityVerifications = sqliteTable("university_verifications", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["unverified", "pending", "verified"] }).notNull().default("unverified"),
+  universityEmail: text("university_email"), // private — never exposed on PublicProfile
+  domain: text("domain"),
+  institutionLabel: text("institution_label"),
+  method: text("method", { enum: ["demo_email_code", "seed_demo", "edu_id_sso"] }).notNull().default("demo_email_code"),
+  verificationCode: text("verification_code"),
+  verifiedAt: text("verified_at"),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // ── Spaces & rooms ─────────────────────────────────────────────────────────
 
 export type Photo = {
@@ -66,33 +79,37 @@ export type HouseRules = {
   other: string[];
 };
 
-export const spaces = sqliteTable("spaces", {
-  id: id(),
-  slug: text("slug").notNull().unique(),
-  name: text("name").notNull(),
-  tagline: text("tagline").notNull(),
-  description: text("description").notNull(),
-  hostUserId: text("host_user_id").notNull().references(() => users.id),
-  street: text("street"), // street name only, no house number
-  postcode: text("postcode").notNull(),
-  city: text("city").notNull().default("St.Gallen"),
-  area: text("area").notNull(), // general neighbourhood label
-  lat: real("lat"),
-  lng: real("lng"),
-  locationPrecision: text("location_precision", { enum: ["street_estimate", "postcode_estimate", "none"] }).notNull(),
-  flatSizeM2: integer("flat_size_m2"),
-  totalRooms: integer("total_rooms").notNull(),
-  furnished: text("furnished", { enum: ["furnished", "partly", "unfurnished", "unknown"] }).notNull(),
-  kitchenEquipped: integer("kitchen_equipped", { mode: "boolean" }),
-  rules: text("rules", { mode: "json" }).$type<HouseRules>().notNull(),
-  routines: text("routines", { mode: "json" }).$type<string[]>().notNull().default([]),
-  amenities: text("amenities", { mode: "json" }).$type<string[]>().notNull().default([]),
-  photos: text("photos", { mode: "json" }).$type<Photo[]>().notNull().default([]),
-  neighbourhood: text("neighbourhood").notNull().default(""),
-  published: integer("published", { mode: "boolean" }).notNull().default(true),
-  createdAt: createdAt(),
-  updatedAt: text("updated_at").notNull(),
-});
+export const spaces = sqliteTable(
+  "spaces",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    tagline: text("tagline").notNull(),
+    description: text("description").notNull(),
+    hostUserId: text("host_user_id").notNull().references(() => users.id),
+    street: text("street"), // street name only, no house number
+    postcode: text("postcode").notNull(),
+    city: text("city").notNull().default("St.Gallen"),
+    area: text("area").notNull(), // general neighbourhood label
+    lat: real("lat"),
+    lng: real("lng"),
+    locationPrecision: text("location_precision", { enum: ["street_estimate", "postcode_estimate", "none"] }).notNull(),
+    flatSizeM2: integer("flat_size_m2"),
+    totalRooms: integer("total_rooms").notNull(),
+    furnished: text("furnished", { enum: ["furnished", "partly", "unfurnished", "unknown"] }).notNull(),
+    kitchenEquipped: integer("kitchen_equipped", { mode: "boolean" }),
+    rules: text("rules", { mode: "json" }).$type<HouseRules>().notNull(),
+    routines: text("routines", { mode: "json" }).$type<string[]>().notNull().default([]),
+    amenities: text("amenities", { mode: "json" }).$type<string[]>().notNull().default([]),
+    photos: text("photos", { mode: "json" }).$type<Photo[]>().notNull().default([]),
+    neighbourhood: text("neighbourhood").notNull().default(""),
+    published: integer("published", { mode: "boolean" }).notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [index("spaces_published_area_idx").on(t.published, t.area, t.postcode)],
+);
 
 /**
  * Where a listing comes from. Property provenance is deliberately separate
@@ -121,21 +138,25 @@ export const listingProvenance = sqliteTable("listing_provenance", {
   photosIllustrative: integer("photos_illustrative", { mode: "boolean" }).notNull(),
 });
 
-export const rooms = sqliteTable("rooms", {
-  id: id(),
-  spaceId: text("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  sizeM2: integer("size_m2"),
-  rentChf: integer("rent_chf").notNull(), // monthly, incl. utilities unless notes say otherwise
-  rentSource: text("rent_source", { enum: ["advertised", "illustrative", "host_entered"] }).notNull(),
-  rentNote: text("rent_note"), // e.g. "net, utilities extra (amount not stated)"
-  depositChf: integer("deposit_chf"),
-  furnished: text("furnished", { enum: ["furnished", "partly", "unfurnished", "unknown"] }).notNull(),
-  amenities: text("amenities", { mode: "json" }).$type<string[]>().notNull().default([]),
-  description: text("description").notNull().default(""),
-  fromSourceListing: integer("from_source_listing", { mode: "boolean" }).notNull().default(false),
-  sortOrder: integer("sort_order").notNull().default(0),
-});
+export const rooms = sqliteTable(
+  "rooms",
+  {
+    id: id(),
+    spaceId: text("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sizeM2: integer("size_m2"),
+    rentChf: integer("rent_chf").notNull(), // monthly, incl. utilities unless notes say otherwise
+    rentSource: text("rent_source", { enum: ["advertised", "illustrative", "host_entered"] }).notNull(),
+    rentNote: text("rent_note"), // e.g. "net, utilities extra (amount not stated)"
+    depositChf: integer("deposit_chf"),
+    furnished: text("furnished", { enum: ["furnished", "partly", "unfurnished", "unknown"] }).notNull(),
+    amenities: text("amenities", { mode: "json" }).$type<string[]>().notNull().default([]),
+    description: text("description").notNull().default(""),
+    fromSourceListing: integer("from_source_listing", { mode: "boolean" }).notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("rooms_space_rent_idx").on(t.spaceId, t.rentChf)],
+);
 
 /** A room offered over a date range — an "available place" in the UI. */
 export const availabilityPeriods = sqliteTable(
@@ -152,7 +173,7 @@ export const availabilityPeriods = sqliteTable(
     datesSource: text("dates_source", { enum: ["advertised", "demo", "host_entered"] }).notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("periods_room_idx").on(t.roomId)],
+  (t) => [index("periods_room_idx").on(t.roomId), index("periods_status_room_start_idx").on(t.status, t.roomId, t.startDate)],
 );
 
 export const memberships = sqliteTable(
@@ -184,6 +205,24 @@ export const savedSpaces = sqliteTable(
 
 // ── Requests, viewings, messaging ──────────────────────────────────────────
 
+export const applicationGroups = sqliteTable(
+  "application_groups",
+  {
+    id: id(),
+    spaceId: text("space_id").notNull().references(() => spaces.id),
+    leadApplicantId: text("lead_applicant_id").notNull().references(() => users.id),
+    status: text("status", {
+      enum: ["submitted", "conversation", "accepted", "paperwork", "confirmed", "declined", "withdrawn"],
+    }).notNull(),
+    intro: text("intro").notNull(),
+    householdQuestion: text("household_question"),
+    decisionNote: text("decision_note"),
+    createdAt: createdAt(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [index("app_groups_space_idx").on(t.spaceId), index("app_groups_lead_idx").on(t.leadApplicantId)],
+);
+
 export const applications = sqliteTable(
   "applications",
   {
@@ -192,6 +231,7 @@ export const applications = sqliteTable(
     roomId: text("room_id").notNull().references(() => rooms.id),
     periodId: text("period_id").notNull().references(() => availabilityPeriods.id),
     applicantId: text("applicant_id").notNull().references(() => users.id),
+    groupId: text("group_id").references(() => applicationGroups.id, { onDelete: "cascade" }),
     startDate: text("start_date").notNull(),
     endDate: text("end_date"),
     intro: text("intro").notNull(),
@@ -203,7 +243,7 @@ export const applications = sqliteTable(
     createdAt: createdAt(),
     updatedAt: text("updated_at").notNull(),
   },
-  (t) => [index("applications_applicant_idx").on(t.applicantId), index("applications_space_idx").on(t.spaceId)],
+  (t) => [index("applications_applicant_idx").on(t.applicantId), index("applications_space_idx").on(t.spaceId), index("applications_group_idx").on(t.groupId)],
 );
 
 export const applicationEvents = sqliteTable("application_events", {
@@ -226,13 +266,18 @@ export const viewings = sqliteTable("viewings", {
   createdAt: createdAt(),
 });
 
-export const conversations = sqliteTable("conversations", {
-  id: id(),
-  kind: text("kind", { enum: ["application", "household"] }).notNull(),
-  spaceId: text("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
-  applicationId: text("application_id").references(() => applications.id, { onDelete: "cascade" }),
-  createdAt: createdAt(),
-});
+export const conversations = sqliteTable(
+  "conversations",
+  {
+    id: id(),
+    kind: text("kind", { enum: ["application", "household"] }).notNull(),
+    spaceId: text("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    applicationId: text("application_id").references(() => applications.id, { onDelete: "cascade" }),
+    groupId: text("group_id").references(() => applicationGroups.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("conversations_group_idx").on(t.groupId)],
+);
 
 export const conversationParticipants = sqliteTable(
   "conversation_participants",

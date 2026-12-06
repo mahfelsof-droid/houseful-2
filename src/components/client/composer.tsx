@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { SendHorizontal } from "lucide-react";
 import { sendMessageAction, type ActionState } from "@/app/actions";
+import { Textarea } from "@/components/ui";
 import { SubmitButton, FormError } from "./action-form";
 
 export function Composer({ conversationId }: { conversationId: string }) {
@@ -21,7 +22,7 @@ export function Composer({ conversationId }: { conversationId: string }) {
         <label htmlFor={`composer-${conversationId}`} className="sr-only">
           Write a message
         </label>
-        <textarea
+        <Textarea
           ref={taRef}
           id={`composer-${conversationId}`}
           name="body"
@@ -29,7 +30,7 @@ export function Composer({ conversationId }: { conversationId: string }) {
           maxLength={2000}
           required
           placeholder="Write a message…"
-          className="field min-h-12 flex-1 resize-none"
+          className="min-h-12 flex-1 resize-none"
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();

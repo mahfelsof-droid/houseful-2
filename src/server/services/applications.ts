@@ -30,7 +30,7 @@ import {
 import { addDays, formatDate, formatRange, monthsBetween, rangesOverlap, todayIso, type DateRange } from "@/domain/dates";
 import { freeIntervals, stayFit, conflictsWith } from "@/domain/occupancy";
 import { householdCompatibility, type HouseholdResult } from "@/domain/matching";
-import { applicationSchema, signSchema, viewingSchema } from "../validation";
+import { agreementTermsSchema, applicationSchema, signSchema, viewingSchema } from "../validation";
 import { signatureProvider, notifier } from "../adapters";
 import { getPublicProfiles, type PublicProfile } from "./profiles";
 import { conflict, forbidden, invalid, notFound } from "./errors";
@@ -55,14 +55,19 @@ function actorFor(viewerId: string, app: AppRow, hostUserId: string): Exclude<Ac
   throw forbidden("Only the applicant and the main tenant can see this request.");
 }
 
-function appConversationId(db: Q, appId: string): string {
-  const c = db.select({ id: conversations.id }).from(conversations).where(eq(conversations.applicationId, appId)).get();
-  if (!c) throw notFound("The conversation");
-  return c.id;
+export function appConversationId(db: Q, appId: string): string {
+  const direct = db.select({ id: conversations.id }).from(conversations).where(eq(conversations.applicationId, appId)).get();
+  if (direct) return direct.id;
+  const app = db.select({ groupId: applications.groupId }).from(applications).where(eq(applications.id, appId)).get();
+  if (app?.groupId) {
+    const grp = db.select({ id: conversations.id }).from(conversations).where(eq(conversations.groupId, app.groupId)).get();
+    if (grp) return grp.id;
+  }
+  throw notFound("The conversation");
 }
 
 /** Adds a system note. The actor who caused it has, by definition, already seen it. */
-function systemMessage(db: Q, conversationId: string, body: string, actorId?: string | null) {
+export function systemMessage(db: Q, conversationId: string, body: string, actorId?: string | null) {
   const at = nowIso();
   db.insert(messages).values({ id: newId("msg"), conversationId, senderId: null, body, kind: "system", isSample: false, createdAt: at }).run();
   if (actorId) {
@@ -73,16 +78,18 @@ function systemMessage(db: Q, conversationId: string, body: string, actorId?: st
   }
 }
 
-function recordTransition(db: Q, app: AppRow, to: ApplicationStatus, actorId: string | null, note: string | null = null) {
+export function recordTransition(db: Q, app: AppRow, to: ApplicationStatus, actorId: string | null, note: string | null = null, emitMessage = true) {
   const now = nowIso();
   db.update(applications).set({ status: to, updatedAt: now }).where(eq(applications.id, app.id)).run();
   db.insert(applicationEvents)
     .values({ id: newId("ev"), applicationId: app.id, fromStatus: app.status, toStatus: to, actorId, note, createdAt: now })
     .run();
-  systemMessage(db, appConversationId(db, app.id), `Status: ${STATUS_LABEL[to]}${note ? ` — ${note}` : ""}`, actorId);
+  if (emitMessage) {
+    systemMessage(db, appConversationId(db, app.id), `Status: ${STATUS_LABEL[to]}${note ? ` — ${note}` : ""}`, actorId);
+  }
 }
 
-function occupiedRangesForRoom(db: Q, roomId: string): DateRange[] {
+export function occupiedRangesForRoom(db: Q, roomId: string): DateRange[] {
   return db
     .select({ start: memberships.startDate, end: memberships.endDate })
     .from(memberships)
@@ -241,6 +248,8 @@ export function getApplication(db: DB, viewerId: string, id: string): Applicatio
 
 export interface ApplicationSummary {
   id: string;
+  groupId: string | null;
+  groupSize: number;
   status: ApplicationStatus;
   spaceSlug: string;
   spaceName: string;
@@ -260,12 +269,21 @@ function summarize(db: DB, rows: AppRow[], withFit: boolean): ApplicationSummary
   const spaceRows = db.select().from(spaces).where(inArray(spaces.id, [...new Set(rows.map((r) => r.spaceId))])).all();
   const roomRows = db.select().from(rooms).where(inArray(rooms.id, [...new Set(rows.map((r) => r.roomId))])).all();
   const profs = getPublicProfiles(db, [...new Set(rows.map((r) => r.applicantId))]);
+  const groupIds = [...new Set(rows.map((r) => r.groupId).filter(Boolean) as string[])];
+  const groupCounts = new Map<string, number>();
+  if (groupIds.length) {
+    for (const r of db.select({ groupId: applications.groupId }).from(applications).where(inArray(applications.groupId, groupIds)).all()) {
+      if (r.groupId) groupCounts.set(r.groupId, (groupCounts.get(r.groupId) ?? 0) + 1);
+    }
+  }
   return rows.map((a) => {
     const s = spaceRows.find((x) => x.id === a.spaceId)!;
     const r = roomRows.find((x) => x.id === a.roomId)!;
     const applicant = profs.get(a.applicantId)!;
     return {
       id: a.id,
+      groupId: a.groupId ?? null,
+      groupSize: a.groupId ? (groupCounts.get(a.groupId) ?? 1) : 1,
       status: a.status,
       spaceSlug: s.slug,
       spaceName: s.name,
@@ -305,10 +323,15 @@ export function listHostApplications(db: DB, viewerId: string, sort: "fit" | "re
 
 // ── transitions ───────────────────────────────────────────────────────────
 
+function assertStandalone(app: AppRow) {
+  if (app.groupId) throw invalid("This request is part of a group request — manage it from the group request page.");
+}
+
 export function acceptApplication(db: DB, viewerId: string, id: string, note?: string | null) {
   db.transaction(
     (tx) => {
       const { app, space } = loadApp(tx, id);
+      assertStandalone(app);
       const role = actorFor(viewerId, app, space.hostUserId);
       assertTransition(app.status, "accepted", role);
       const stay = { start: app.startDate, end: app.endDate };
@@ -334,6 +357,7 @@ export function acceptApplication(db: DB, viewerId: string, id: string, note?: s
 export function declineApplication(db: DB, viewerId: string, id: string, note?: string | null) {
   db.transaction((tx) => {
     const { app, space } = loadApp(tx, id);
+    assertStandalone(app);
     const role = actorFor(viewerId, app, space.hostUserId);
     assertTransition(app.status, "declined", role);
     recordTransition(tx, app, "declined", viewerId, note?.trim() || null);
@@ -344,10 +368,57 @@ export function declineApplication(db: DB, viewerId: string, id: string, note?: 
 export function withdrawApplication(db: DB, viewerId: string, id: string) {
   db.transaction((tx) => {
     const { app, space } = loadApp(tx, id);
+    assertStandalone(app);
     const role = actorFor(viewerId, app, space.hostUserId);
     assertTransition(app.status, "withdrawn", role);
     recordTransition(tx, app, "withdrawn", viewerId);
   });
+}
+
+export function reopenApplication(db: DB, viewerId: string, id: string, note?: string | null, today = todayIso()) {
+  db.transaction(
+    (tx) => {
+      const { app, space } = loadApp(tx, id);
+      assertStandalone(app);
+      const role = actorFor(viewerId, app, space.hostUserId);
+      assertTransition(app.status, "conversation", role);
+
+      const period = tx.select().from(availabilityPeriods).where(eq(availabilityPeriods.id, app.periodId)).get();
+      if (!period || period.status !== "open") throw conflict("This place is no longer open.");
+
+      const isMember = tx
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(and(eq(memberships.spaceId, space.id), eq(memberships.userId, app.applicantId), eq(memberships.status, "active")))
+        .get();
+      if (isMember) throw conflict("The applicant already has an active membership in this Space.");
+
+      const otherActive = tx
+        .select({ id: applications.id })
+        .from(applications)
+        .where(
+          and(
+            eq(applications.spaceId, space.id),
+            eq(applications.applicantId, app.applicantId),
+            ne(applications.id, app.id),
+            inArray(applications.status, ACTIVE_STATUSES as ApplicationStatus[]),
+          ),
+        )
+        .get();
+      if (otherActive) throw conflict("This student already has another active request for this Space.");
+
+      if (app.startDate < today) throw invalid("The original move-in date is now in the past.");
+      const free = freeIntervals({ start: period.startDate, end: period.endDate }, occupiedRangesForRoom(tx, app.roomId));
+      if (stayFit(free, { start: app.startDate, end: app.endDate }) !== "full") {
+        throw conflict("The requested dates are no longer fully available for this place.");
+      }
+
+      const trimmed = note?.trim() || null;
+      recordTransition(tx, app, "conversation", viewerId, trimmed ?? "Request reopened by main tenant");
+      tx.update(applications).set({ decisionNote: trimmed }).where(eq(applications.id, id)).run();
+    },
+    { behavior: "immediate" },
+  );
 }
 
 // ── viewings ──────────────────────────────────────────────────────────────
@@ -395,50 +466,54 @@ const SUBTENANT_DOCS = [
 ];
 const MAIN_TENANT_DOCS = [{ kind: "main_lease", label: "Excerpt of the main lease showing the rent" }];
 
+export function preparePaperworkForApp(tx: Q, app: AppRow, room: typeof rooms.$inferSelect, now: string) {
+  const agreementId = newId("ag");
+  const utilitiesIncluded = !/net|extra|not stated/i.test(room.rentNote ?? "");
+  tx.insert(agreements)
+    .values({
+      id: agreementId,
+      applicationId: app.id,
+      roomId: room.id,
+      rentChf: room.rentChf,
+      depositChf: room.depositChf ?? room.rentChf,
+      startDate: app.startDate,
+      endDate: app.endDate,
+      noticeTerms: app.endDate
+        ? "Fixed-term sublet ending on the move-out date. Early termination only by mutual written agreement (sample wording)."
+        : "Open-ended sublet; three months' notice to the end of a month (sample wording).",
+      utilitiesIncluded,
+      createdAt: now,
+    })
+    .run();
+  tx.insert(landlordConsents)
+    .values({ agreementId, landlordLabel: "Landlord / property management (simulated)", status: "not_requested", requestedAt: null, respondedAt: null, note: null })
+    .run();
+  for (const d of SUBTENANT_DOCS) tx.insert(agreementDocuments).values({ id: newId("doc"), agreementId, kind: d.kind, label: d.label, owner: "subtenant", status: "missing", updatedAt: now }).run();
+  for (const d of MAIN_TENANT_DOCS) tx.insert(agreementDocuments).values({ id: newId("doc"), agreementId, kind: d.kind, label: d.label, owner: "main_tenant", status: "missing", updatedAt: now }).run();
+  const tasks: [string, string, string | null][] = [
+    ["Agree a key handover time", "Message the main tenant with your arrival time.", addDays(app.startDate, -3)],
+    ["Pay the deposit", "Arrange directly with the main tenant. This demo does not handle money.", addDays(app.startDate, -7)],
+    ["Move-in check", "Walk through the room together and note any existing damage.", app.startDate],
+    [
+      "Register with the city of St.Gallen",
+      "The brief notes a 14-day registration duty for new residents (sGS 453.1). Verify current rules with Stadt St.Gallen before relying on this.",
+      addDays(app.startDate, 14),
+    ],
+    ["Check insurance", "Personal liability and household contents insurance are commonly expected. Check what your lease requires.", addDays(app.startDate, 14)],
+  ];
+  tasks.forEach(([label, detail, due], i) =>
+    tx.insert(moveInTasks).values({ id: newId("task"), applicationId: app.id, label, detail, dueDate: due, done: false, sortOrder: i }).run(),
+  );
+}
+
 export function startPaperwork(db: DB, viewerId: string, id: string) {
   db.transaction((tx) => {
     const { app, space } = loadApp(tx, id);
+    assertStandalone(app);
     const role = actorFor(viewerId, app, space.hostUserId);
     assertTransition(app.status, "paperwork", role);
     const room = tx.select().from(rooms).where(eq(rooms.id, app.roomId)).get()!;
-    const now = nowIso();
-    const agreementId = newId("ag");
-    const utilitiesIncluded = !/net|extra|not stated/i.test(room.rentNote ?? "");
-    tx.insert(agreements)
-      .values({
-        id: agreementId,
-        applicationId: app.id,
-        roomId: room.id,
-        rentChf: room.rentChf,
-        depositChf: room.depositChf ?? room.rentChf,
-        startDate: app.startDate,
-        endDate: app.endDate,
-        noticeTerms: app.endDate
-          ? "Fixed-term sublet ending on the move-out date. Early termination only by mutual written agreement (sample wording)."
-          : "Open-ended sublet; three months' notice to the end of a month (sample wording).",
-        utilitiesIncluded,
-        createdAt: now,
-      })
-      .run();
-    tx.insert(landlordConsents)
-      .values({ agreementId, landlordLabel: "Landlord / property management (simulated)", status: "not_requested", requestedAt: null, respondedAt: null, note: null })
-      .run();
-    for (const d of SUBTENANT_DOCS) tx.insert(agreementDocuments).values({ id: newId("doc"), agreementId, kind: d.kind, label: d.label, owner: "subtenant", status: "missing", updatedAt: now }).run();
-    for (const d of MAIN_TENANT_DOCS) tx.insert(agreementDocuments).values({ id: newId("doc"), agreementId, kind: d.kind, label: d.label, owner: "main_tenant", status: "missing", updatedAt: now }).run();
-    const tasks: [string, string, string | null][] = [
-      ["Agree a key handover time", "Message the main tenant with your arrival time.", addDays(app.startDate, -3)],
-      ["Pay the deposit", "Arrange directly with the main tenant. This demo does not handle money.", addDays(app.startDate, -7)],
-      ["Move-in check", "Walk through the room together and note any existing damage.", app.startDate],
-      [
-        "Register with the city of St.Gallen",
-        "The brief notes a 14-day registration duty for new residents (sGS 453.1). Verify current rules with Stadt St.Gallen before relying on this.",
-        addDays(app.startDate, 14),
-      ],
-      ["Check insurance", "Personal liability and household contents insurance are commonly expected. Check what your lease requires.", addDays(app.startDate, 14)],
-    ];
-    tasks.forEach(([label, detail, due], i) =>
-      tx.insert(moveInTasks).values({ id: newId("task"), applicationId: app.id, label, detail, dueDate: due, done: false, sortOrder: i }).run(),
-    );
+    preparePaperworkForApp(tx, app, room, nowIso());
     recordTransition(tx, app, "paperwork", viewerId, "Demo sublet agreement prepared");
   });
 }
@@ -462,10 +537,103 @@ export function getPaperwork(db: DB, viewerId: string, id: string) {
   return { role, app, space, room, agreement, consent, documents, tasks, blockers, names };
 }
 
-function loadAgreement(db: Q, id: string) {
+export function loadAgreement(db: Q, id: string) {
   const agreement = db.select().from(agreements).where(eq(agreements.applicationId, id)).get();
   if (!agreement) throw invalid("Paperwork hasn't started for this request.");
   return agreement;
+}
+
+/**
+ * Updates agreement terms during paperwork (host-only).
+ * Resets any existing signatures if terms changed, and resets landlord consent
+ * if rent or dates changed.
+ */
+export function updateAgreementTerms(db: DB, viewerId: string, input: unknown, today = todayIso()) {
+  const parsed = agreementTermsSchema.safeParse(input);
+  if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? "Please check the agreement terms.");
+  const v = parsed.data;
+  db.transaction(
+    (tx) => {
+      const { app, space } = loadApp(tx, v.applicationId);
+      const role = actorFor(viewerId, app, space.hostUserId);
+      if (role !== "host") throw forbidden("Only the main tenant can edit agreement terms.");
+      if (app.status !== "paperwork") throw invalid("Agreement terms can only be edited during paperwork.");
+      const ag = loadAgreement(tx, app.id);
+
+      const datesChanged = v.startDate !== ag.startDate || (v.endDate ?? null) !== (ag.endDate ?? null);
+      if (datesChanged) {
+        if (v.startDate < today && v.startDate !== ag.startDate) throw invalid("Move-in date can't be in the past.");
+        const period = tx.select().from(availabilityPeriods).where(eq(availabilityPeriods.id, app.periodId)).get();
+        if (!period || period.status !== "open") throw conflict("This place is no longer open.");
+        if (period.endDate && !v.endDate) throw invalid(`This place ends on ${formatDate(period.endDate)} — please keep a move-out date.`);
+        const stay: DateRange = { start: v.startDate, end: v.endDate };
+        const free = freeIntervals({ start: period.startDate, end: period.endDate }, occupiedRangesForRoom(tx, app.roomId));
+        if (stayFit(free, stay) !== "full") {
+          throw invalid(`Those dates aren't fully available for this place. Free: ${free.map(formatRange).join("; ") || "none"}.`);
+        }
+        if (period.minStayMonths && v.endDate && monthsBetween(v.startDate, v.endDate) < period.minStayMonths) {
+          throw invalid(`This place has a minimum stay of ${period.minStayMonths} months.`);
+        }
+        const holds = tx
+          .select()
+          .from(applications)
+          .where(and(eq(applications.roomId, app.roomId), ne(applications.id, app.id), inArray(applications.status, HOLDING_STATUSES as ApplicationStatus[])))
+          .all();
+        if (holds.some((h) => rangesOverlap(stay, { start: h.startDate, end: h.endDate }))) {
+          throw conflict("Another request for overlapping dates in this room is already held.");
+        }
+        tx.update(applications).set({ startDate: v.startDate, endDate: v.endDate, updatedAt: nowIso() }).where(eq(applications.id, app.id)).run();
+      }
+
+      const rentOrDatesChanged = v.rentChf !== ag.rentChf || datesChanged;
+      const anyChanged =
+        rentOrDatesChanged ||
+        v.depositChf !== ag.depositChf ||
+        v.noticeTerms !== ag.noticeTerms ||
+        v.utilitiesIncluded !== ag.utilitiesIncluded;
+      if (!anyChanged) return;
+
+      const hadSignatures = !!(ag.subtenantSignedAt || ag.mainTenantSignedAt);
+      tx.update(agreements)
+        .set({
+          rentChf: v.rentChf,
+          depositChf: v.depositChf,
+          startDate: v.startDate,
+          endDate: v.endDate,
+          noticeTerms: v.noticeTerms,
+          utilitiesIncluded: v.utilitiesIncluded,
+          subtenantSignedName: null,
+          subtenantSignedAt: null,
+          mainTenantSignedName: null,
+          mainTenantSignedAt: null,
+        })
+        .where(eq(agreements.id, ag.id))
+        .run();
+
+      let consentReset = false;
+      if (rentOrDatesChanged) {
+        const c = tx.select().from(landlordConsents).where(eq(landlordConsents.agreementId, ag.id)).get();
+        if (c && c.status !== "not_requested") {
+          consentReset = true;
+          tx.update(landlordConsents)
+            .set({ status: "not_requested", requestedAt: null, respondedAt: null, note: null })
+            .where(eq(landlordConsents.agreementId, ag.id))
+            .run();
+        }
+      }
+
+      const notes: string[] = [];
+      if (hadSignatures) notes.push("previous signatures were cleared");
+      if (consentReset) notes.push("landlord consent must be requested again");
+      systemMessage(
+        tx,
+        appConversationId(tx, app.id),
+        `Agreement terms updated (${v.rentChf} CHF/mo, deposit ${v.depositChf} CHF, ${formatRange({ start: v.startDate, end: v.endDate })})${notes.length ? ` — ${notes.join(" and ")}` : ""}.`,
+        viewerId,
+      );
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export function requestLandlordConsent(db: DB, viewerId: string, id: string) {
@@ -535,6 +703,58 @@ export function signAgreement(db: DB, viewerId: string, input: unknown) {
   });
 }
 
+export function confirmSingleMembership(tx: Q, app: AppRow, space: typeof spaces.$inferSelect, viewerId: string) {
+  const ag = loadAgreement(tx, app.id);
+  const consent = tx.select().from(landlordConsents).where(eq(landlordConsents.agreementId, ag.id)).get()!;
+  const docs = tx.select().from(agreementDocuments).where(eq(agreementDocuments.agreementId, ag.id)).all();
+  const blockers = confirmationBlockers({
+    subtenantSigned: !!ag.subtenantSignedAt,
+    mainTenantSigned: !!ag.mainTenantSignedAt,
+    consent: consent.status,
+    documentsMissing: docs.filter((d) => d.status === "missing").length,
+  });
+  if (blockers.length) throw invalid(blockers.join(" "));
+  const stay = { start: app.startDate, end: app.endDate };
+  if (conflictsWith(stay, occupiedRangesForRoom(tx, app.roomId))) {
+    throw conflict("Someone is already confirmed in this room for overlapping dates.");
+  }
+  const period = tx.select().from(availabilityPeriods).where(eq(availabilityPeriods.id, app.periodId)).get()!;
+  tx.insert(memberships)
+    .values({
+      id: newId("ms"),
+      spaceId: space.id,
+      userId: app.applicantId,
+      roomId: app.roomId,
+      role: period.kind === "sublet" ? "subtenant" : "resident",
+      startDate: app.startDate,
+      endDate: app.endDate,
+      status: "active",
+      applicationId: app.id,
+      createdAt: nowIso(),
+    })
+    .run();
+  const house = tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(and(eq(conversations.spaceId, space.id), eq(conversations.kind, "household")))
+    .get();
+  if (house) {
+    tx.insert(conversationParticipants).values({ conversationId: house.id, userId: app.applicantId, lastReadAt: null }).onConflictDoNothing().run();
+    systemMessage(tx, house.id, `${fullName(tx, app.applicantId).split(" ")[0]} joins the household from ${formatDate(app.startDate)}.`, viewerId);
+  }
+  const others = tx
+    .select()
+    .from(applications)
+    .where(and(eq(applications.roomId, app.roomId), ne(applications.id, app.id), inArray(applications.status, ["submitted", "conversation"] as ApplicationStatus[])))
+    .all()
+    .filter((o) => rangesOverlap(stay, { start: o.startDate, end: o.endDate }));
+  for (const o of others) {
+    const conv = tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.applicationId, o.id)).get();
+    if (conv) systemMessage(tx, conv.id, "Heads-up: these dates in this room have now been confirmed for someone else.");
+  }
+  notifier.notify(app.applicantId, `You're confirmed at ${space.name}`);
+}
+
 /**
  * Confirms membership. Re-checks every precondition and overlapping
  * occupancy inside one IMMEDIATE transaction so two confirmations for the
@@ -544,58 +764,11 @@ export function confirmMoveIn(db: DB, viewerId: string, id: string) {
   db.transaction(
     (tx) => {
       const { app, space } = loadApp(tx, id);
+      assertStandalone(app);
       const role = actorFor(viewerId, app, space.hostUserId);
       assertTransition(app.status, "confirmed", role);
-      const ag = loadAgreement(tx, id);
-      const consent = tx.select().from(landlordConsents).where(eq(landlordConsents.agreementId, ag.id)).get()!;
-      const docs = tx.select().from(agreementDocuments).where(eq(agreementDocuments.agreementId, ag.id)).all();
-      const blockers = confirmationBlockers({
-        subtenantSigned: !!ag.subtenantSignedAt,
-        mainTenantSigned: !!ag.mainTenantSignedAt,
-        consent: consent.status,
-        documentsMissing: docs.filter((d) => d.status === "missing").length,
-      });
-      if (blockers.length) throw invalid(blockers.join(" "));
-      const stay = { start: app.startDate, end: app.endDate };
-      if (conflictsWith(stay, occupiedRangesForRoom(tx, app.roomId))) {
-        throw conflict("Someone is already confirmed in this room for overlapping dates.");
-      }
-      const period = tx.select().from(availabilityPeriods).where(eq(availabilityPeriods.id, app.periodId)).get()!;
-      tx.insert(memberships)
-        .values({
-          id: newId("ms"),
-          spaceId: space.id,
-          userId: app.applicantId,
-          roomId: app.roomId,
-          role: period.kind === "sublet" ? "subtenant" : "resident",
-          startDate: app.startDate,
-          endDate: app.endDate,
-          status: "active",
-          applicationId: app.id,
-          createdAt: nowIso(),
-        })
-        .run();
-      const house = tx
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(and(eq(conversations.spaceId, space.id), eq(conversations.kind, "household")))
-        .get();
-      if (house) {
-        tx.insert(conversationParticipants).values({ conversationId: house.id, userId: app.applicantId, lastReadAt: null }).onConflictDoNothing().run();
-        systemMessage(tx, house.id, `${fullName(tx, app.applicantId).split(" ")[0]} joins the household from ${formatDate(app.startDate)}.`, viewerId);
-      }
+      confirmSingleMembership(tx, app, space, viewerId);
       recordTransition(tx, app, "confirmed", viewerId, "Membership confirmed. Arrival add-ons are unlocked.");
-      // Other active requests for overlapping dates in this room can no longer be fulfilled.
-      const others = tx
-        .select()
-        .from(applications)
-        .where(and(eq(applications.roomId, app.roomId), ne(applications.id, app.id), inArray(applications.status, ["submitted", "conversation"] as ApplicationStatus[])))
-        .all()
-        .filter((o) => rangesOverlap(stay, { start: o.startDate, end: o.endDate }));
-      for (const o of others) {
-        systemMessage(tx, appConversationId(tx, o.id), "Heads-up: these dates in this room have now been confirmed for someone else.");
-      }
-      notifier.notify(app.applicantId, `You're confirmed at ${space.name}`);
     },
     { behavior: "immediate" },
   );

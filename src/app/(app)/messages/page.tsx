@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { listConversations } from "@/server/services/messaging";
 import { Avatar, EmptyState, LinkButton, PageHeader, Badge } from "@/components/ui";
 import { StatusBadge } from "@/components/status";
@@ -11,7 +11,7 @@ import type { ApplicationStatus } from "@/domain/applications";
 export const metadata = { title: "Messages" };
 
 export default async function MessagesPage() {
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const convs = listConversations(getDb(), uid);
   return (
     <div className="mx-auto max-w-3xl">

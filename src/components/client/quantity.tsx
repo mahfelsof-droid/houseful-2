@@ -3,7 +3,7 @@
 import { useOptimistic, useTransition, useState } from "react";
 import { Minus, Plus, ShoppingBasket } from "lucide-react";
 import { setBasketItemAction } from "@/app/actions";
-import { buttonClass } from "@/components/ui";
+import { Button } from "@/components/ui";
 
 export function QuantityControl({ productId, name, quantity, max = 5 }: { productId: string; name: string; quantity: number; max?: number }) {
   const [q, setQ] = useOptimistic(quantity);
@@ -19,9 +19,9 @@ export function QuantityControl({ productId, name, quantity, max = 5 }: { produc
   if (q === 0) {
     return (
       <div>
-        <button type="button" disabled={pending} onClick={() => update(1)} className={buttonClass("secondary", "sm")}>
+        <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => update(1)}>
           <ShoppingBasket aria-hidden className="size-4" /> Add to basket
-        </button>
+        </Button>
         {err && <p role="alert" className="mt-1 text-xs text-danger">{err}</p>}
       </div>
     );

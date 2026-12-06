@@ -11,8 +11,8 @@ Status as of 22 Nov 2026. This document describes what exists in the code, so ph
 | Services | `src/server/services/*` | Use cases: authorization, validation (Zod, `src/server/validation.ts`) and transactions. Take `(db, viewerId, input)`, so they are testable without HTTP. |
 | Domain | `src/domain/*` | Pure TypeScript, no I/O: preference dimensions, matching, dates, occupancy (free intervals), eligibility, request state machine and confirmation blockers. |
 | Data | `src/server/db/schema.ts` (Drizzle), `drizzle/` migrations, SQLite via better-sqlite3 | WAL mode, foreign keys on. One process-wide connection (`getDb()`); migrates and seeds automatically when empty. |
-| Identity | `src/server/auth.ts` | **Dev only.** `hf_uid` cookie set by the welcome screen / persona switcher. Every service receives the resolved id; replacing this file with real auth needs no service changes. |
-| Adapters | `src/server/adapters/index.ts` | Interfaces plus no-op demo implementations: university verification (always "unverified"), typed-name signature (`legallyBinding: false`), payment (never charges), notifier (in-app only), straight-line distance helper. |
+| Identity | `src/server/auth.ts` | **Dev only.** `hf_uid` cookie set by the welcome screen / persona switcher. `requirePageViewer()` / `requirePageUserId()` (with `React.cache()`) redirect cleanly in Server Components without noisy `AuthError` logs; `requireUserId()` throws `AuthError` in Server Actions. |
+| Adapters | `src/server/adapters/index.ts` | Interfaces plus demo implementations: university verification (`UniversityVerifier`, email-domain + 6-digit demo code), typed-name signature (`legallyBinding: false`), payment (never charges), notifier (in-app only), straight-line distance helper. |
 
 Conflict-sensitive writes (create request, accept, confirm move-in, add availability period) run in `BEGIN IMMEDIATE` transactions and re-check conflicts inside the transaction.
 
@@ -25,12 +25,14 @@ Conflict-sensitive writes (create request, accept, confirm move-in, add availabi
 | `/` | signed-in | Discover: search, filters (dates, max rent, min open places, furnished, smoke-free, guests), sort (fit / rent / earliest). With no query, pre-filters by the viewer's profile dates and budget. |
 | `/spaces/[slug]?date=` | signed-in | Space page: gallery, roster for the selected date, about, routines, available places, fit explanation, house rules, neighbourhood, provenance, sticky summary with "Request to join". |
 | `/spaces/[slug]/request/[periodId]` | signed-in, not host or member | Request form for one place: dates (prefilled and clipped to the free period), introduction, optional household question, preview of what the host sees. Redirects to the existing request if one is active. |
-| `/people/[id]` | signed-in | Public profile + answer-by-answer comparison + pair score. |
-| `/profile` | self | Edit all profile fields (same form as onboarding). |
+| `/spaces/[slug]/request/group` | signed-in, not host or member | Group request form for Spaces with 2+ open places: assign 2–4 applicants to distinct rooms, dates per room, shared intro & question. |
+| `/people/[id]` | signed-in | Public profile, demo university verification badge, household & flatmate history, answer-by-answer comparison + pair score. |
+| `/profile` | self | Edit all profile fields + simulated university email verification flow. |
 | `/saved` | self | Saved Spaces. |
-| `/requests` | applicant | Own requests with progress. |
-| `/requests/[id]` | applicant or host of that Space | Status steps, next action (accept/decline/withdraw/start paperwork), conversation, viewings, applicant card, fit, timeline. |
-| `/requests/[id]/paperwork` | applicant or host | Agreement details, landlord consent (simulated), documents, two signatures, membership confirmation, move-in checklist. |
+| `/requests` | applicant | Own requests (single & group) with progress. |
+| `/requests/[id]` | applicant or host of that Space | Status steps, next action (accept/decline/withdraw/reopen/start paperwork), conversation, viewings, applicant card, fit, timeline. |
+| `/requests/group/[id]` | group applicants or host | Unified group request view: members & rooms, group fit, shared conversation, atomic accept/decline/reopen/withdraw/paperwork/confirm actions. |
+| `/requests/[id]/paperwork` | applicant or host | Agreement details (editable by host before confirmation), landlord consent (simulated), documents, two signatures, membership confirmation, move-in checklist. |
 | `/messages`, `/messages/[id]` | participants | Inbox with unread counts; thread with housing context. |
 | `/host` | main tenants | Request inbox grouped by stage, sortable by household fit or recency; hosted Spaces. |
 | `/host/spaces/new` | signed-in | Create a Space (creator becomes main tenant with their own room). |
@@ -45,6 +47,8 @@ Conflict-sensitive writes (create request, accept, confirm move-in, add availabi
 - `rooms` (physical; rent + `rent_source` advertised/illustrative/host_entered + `rent_note`, deposit, furnishing, amenities, `from_source_listing`).
 - `availability_periods` = **places** (room × date range, open/closed, sublet/permanent, min stay, `dates_source` advertised/demo/host_entered).
 - `memberships` (user × Space × room × date range; role main_tenant/resident/subtenant). **Occupancy is always computed from memberships for the selected date.**
+- `application_groups` (coordinates 2–4 child `applications` across distinct rooms in a Space, sharing one `conversations` row via `group_id`).
+- `university_verifications` (demo university e-mail verification status, institution label, and private code/e-mail).
 - `saved_spaces`.
 - `applications` (one place + requested range; status) · `application_events` (audit trail) · `viewings` (proposed/confirmed/cancelled).
 - `conversations` (kind `application` or `household`) · `conversation_participants` (`last_read_at` → unread) · `messages` (user/system, `is_sample` for seeded fictional messages).
@@ -55,7 +59,7 @@ Conflict-sensitive writes (create request, accept, confirm move-in, add availabi
 
 ```
 submitted → conversation → accepted → paperwork → confirmed
-    ├→ declined (host)  ├→ declined (host)
+    ├→ declined (host) ──► conversation (host reopen)
     └→ withdrawn (applicant, from any active state)
 ```
 
@@ -93,7 +97,7 @@ Table `reviews` (kind `person` | `space`, 1–5 stars, text; person reviews carr
 
 ## Working features (verified)
 
-Demo entry and personas; onboarding; profile editing with photo upload (resized client-side to 256 px, stored as a data URL); discovery with search, filters and sorting; profile-based default filters; Space page with date-aware roster; resident profiles; saving; join requests per place; duplicate and date validation; messaging with persistence and unread counts; viewings; host inbox with fit ranking; accept/decline/withdraw; Space creation and editing; rooms, rent and places management with an occupancy timeline; paperwork (consent simulation, sample documents, typed signatures, blockers); membership confirmation with overlap protection; household chat access on confirmation; move-in checklist; arrival shop locked/unlocked; basket and demo orders; data and methodology page; reset from the CLI or the dev panel.
+Demo entry and personas; onboarding; profile editing with photo upload (resized client-side to 256 px, stored as a data URL); simulated university e-mail verification with verified badges and household/flatmate history on public profiles; SQL-backed discovery search (multi-token `LIKE`), area/rule/budget filters, commute sort, and URL pagination across Spaces, Open places, and Map views; Space page with date-aware roster; resident profiles; saving; single and group join requests (2–4 rooms, atomic all-or-nothing lifecycle); duplicate and date validation; messaging with persistence and unread counts; viewings; host inbox with fit ranking; accept/decline/withdraw/reopen; Space creation and editing; rooms, rent and places management with an occupancy timeline and host-side membership ending; paperwork (editable agreement terms with signature/consent reset, consent simulation, sample documents, typed signatures, blockers); membership confirmation with overlap protection; household chat access on confirmation (and removal on membership end); move-in checklist; arrival shop locked/unlocked; basket and demo orders; data and methodology page; reset from the CLI or the dev panel.
 
 ## Simulations and labelled content
 
@@ -116,13 +120,11 @@ Demo entry and personas; onboarding; profile editing with photo upload (resized 
 
 ## Known limitations
 
-- **No real authentication, university verification, e-signature, payments, notifications, map or routing.** Only adapter interfaces exist.
+- **No real authentication, production university SSO, qualified e-signature, payments, notifications, map or routing.** Adapter boundaries exist (university verification uses an in-app 6-digit demo code without sending e-mails).
 - No real-time updates: the other side sees new messages after navigating or refreshing.
 - No photo upload for Spaces. Photos are licensed examples, not the real flats. Showing real flat photos needs the advertiser's permission or a listing-partner agreement. Interior photos are 960 px wide.
 - Distances: only 3 sourced Spaces with a street-level estimate show a straight-line km to the HSG main building, from coordinates we estimated ourselves. Others show none.
-- "Friends applying together for two places" from the brief is not implemented; there is only a "2+ open places" filter.
-- Hosts can't end memberships, edit agreement terms (the deposit defaults to the room deposit or one month's rent), or reopen a declined request. Overlapping open requests are notified but not auto-declined.
-- Discovery has no pagination (fine for the seed size). Search is a substring match.
+- Overlapping open requests are notified on confirmation but not auto-declined.
 - Native date inputs render in the browser's locale; all other dates use "1 Feb 2027" and CHF uses the Swiss ’ separator.
 - Single-process SQLite. The transactions protect within one server process; a multi-instance deployment would need a server database.
 - Accessibility was checked with axe-core and keyboard basics only. No manual screen-reader pass yet.

@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { requirePageUserId } from "@/server/auth";
 import { SpaceForm, EMPTY_SPACE } from "@/components/client/space-form";
 import { Card, PageHeader } from "@/components/ui";
 import { ArrowLeft } from "lucide-react";
 
 export const metadata = { title: "New Space" };
 
-export default function NewSpacePage() {
+export default async function NewSpacePage() {
+  await requirePageUserId();
   return (
     <div className="mx-auto max-w-3xl">
       <Link href="/host" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">

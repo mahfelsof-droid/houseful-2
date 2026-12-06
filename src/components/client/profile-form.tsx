@@ -1,10 +1,10 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { Camera, Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { saveProfileAction } from "@/app/actions";
 import { DIMENSIONS, DIMENSION_KEYS, type DimensionKey, type PreferenceAnswer } from "@/domain/preferences";
-import { buttonClass, Avatar } from "@/components/ui";
+import { buttonClass, Avatar, Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { cx } from "@/lib/format";
 
 export interface ProfileFormValues {
@@ -119,35 +119,35 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
             <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => onPhoto(e.target.files?.[0])} />
           </label>
           {v.photoUrl && (
-            <button type="button" className={buttonClass("ghost", "sm")} onClick={() => set("photoUrl", null)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => set("photoUrl", null)}>
               Remove
-            </button>
+            </Button>
           )}
           <p className="w-full text-xs text-ink-3">Optional. Resized to 256 px and stored in the demo database.</p>
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="firstName" label="First name">
-          <input id="firstName" className="field" value={v.firstName === "New" ? "" : v.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="given-name" required />
+          <Input id="firstName" value={v.firstName === "New" ? "" : v.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="given-name" required />
         </Field>
         <Field id="lastName" label="Last name" hint="Others see only your initial.">
-          <input id="lastName" className="field" value={v.lastName === "Student" && v.firstName === "New" ? "" : v.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="family-name" required />
+          <Input id="lastName" value={v.lastName === "Student" && v.firstName === "New" ? "" : v.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="family-name" required />
         </Field>
       </div>
       <Field id="university" label="University">
-        <input id="university" className="field" value={v.university} onChange={(e) => set("university", e.target.value)} />
+        <Input id="university" value={v.university} onChange={(e) => set("university", e.target.value)} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="subject" label="Subject / programme">
-          <input id="subject" className="field" value={v.subject} placeholder="e.g. International Affairs" onChange={(e) => set("subject", e.target.value)} required />
+          <Input id="subject" value={v.subject} placeholder="e.g. International Affairs" onChange={(e) => set("subject", e.target.value)} required />
         </Field>
         <Field id="studyLevel" label="Study level">
-          <select id="studyLevel" className="field" value={v.studyLevel} onChange={(e) => set("studyLevel", e.target.value as ProfileFormValues["studyLevel"])}>
+          <Select id="studyLevel" value={v.studyLevel} onChange={(e) => set("studyLevel", e.target.value as ProfileFormValues["studyLevel"])}>
             <option value="bachelor">Bachelor</option>
             <option value="master">Master</option>
             <option value="phd">PhD</option>
             <option value="exchange_semester">Exchange semester</option>
-          </select>
+          </Select>
         </Field>
       </div>
     </fieldset>,
@@ -176,19 +176,19 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
       </div>
       {v.studentStatus === "exchange_incoming" && (
         <Field id="homeUniversity" label="Home university">
-          <input id="homeUniversity" className="field" value={v.homeUniversity ?? ""} onChange={(e) => set("homeUniversity", e.target.value)} />
+          <Input id="homeUniversity" value={v.homeUniversity ?? ""} onChange={(e) => set("homeUniversity", e.target.value)} />
         </Field>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="arrivalDate" label={v.studentStatus === "outgoing" ? "Room needed again from" : "Arrival / move-in"} hint="Private. Hosts see the dates you request.">
-          <input id="arrivalDate" type="date" className="field" value={v.arrivalDate ?? ""} onChange={(e) => set("arrivalDate", e.target.value || null)} />
+          <Input id="arrivalDate" type="date" value={v.arrivalDate ?? ""} onChange={(e) => set("arrivalDate", e.target.value || null)} />
         </Field>
         <Field id="departureDate" label="Departure / move-out" hint="Leave empty if open-ended.">
-          <input id="departureDate" type="date" className="field" value={v.departureDate ?? ""} onChange={(e) => set("departureDate", e.target.value || null)} />
+          <Input id="departureDate" type="date" value={v.departureDate ?? ""} onChange={(e) => set("departureDate", e.target.value || null)} />
         </Field>
       </div>
       <Field id="budget" label="Max. monthly rent (CHF)" hint="Private. Used to pre-filter Spaces for you.">
-        <input id="budget" type="number" inputMode="numeric" min={200} max={5000} step={10} className="field sm:max-w-48" value={v.budgetMaxChf ?? ""} onChange={(e) => set("budgetMaxChf", e.target.value ? Number(e.target.value) : null)} />
+        <Input id="budget" type="number" inputMode="numeric" min={200} max={5000} step={10} className="sm:max-w-48" value={v.budgetMaxChf ?? ""} onChange={(e) => set("budgetMaxChf", e.target.value ? Number(e.target.value) : null)} />
       </Field>
     </fieldset>,
 
@@ -196,7 +196,7 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
     <fieldset key="intro" className="space-y-5">
       <legend className="sr-only">Introduction</legend>
       <Field id="intro" label="Short introduction" hint={`${v.intro.length}/600 · What would future flatmates like to know?`}>
-        <textarea id="intro" rows={4} maxLength={600} className="field resize-y" value={v.intro} onChange={(e) => set("intro", e.target.value)} placeholder="Where you're from, what you study, what a good week at home looks like…" />
+        <Textarea id="intro" rows={4} maxLength={600} className="resize-y" value={v.intro} onChange={(e) => set("intro", e.target.value)} placeholder="Where you're from, what you study, what a good week at home looks like…" />
       </Field>
       <div>
         <p className="field-label" id="interests-l">
@@ -224,7 +224,7 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
           <label htmlFor="customInterest" className="sr-only">
             Add your own interest
           </label>
-          <input id="customInterest" className="field h-9 max-w-56 py-1 text-sm" placeholder="Add your own" value={customInterest} onChange={(e) => setCustomInterest(e.target.value)} onKeyDown={(e) => {
+          <Input id="customInterest" className="h-9 max-w-56 py-1 text-sm" placeholder="Add your own" value={customInterest} onChange={(e) => setCustomInterest(e.target.value)} onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               const t = customInterest.trim();
@@ -232,17 +232,17 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
               setCustomInterest("");
             }
           }} />
-          <button type="button" className={buttonClass("secondary", "sm", "h-9")} onClick={() => {
+          <Button type="button" variant="secondary" size="sm" className="h-9" onClick={() => {
             const t = customInterest.trim();
             if (t && !v.interests.includes(t) && v.interests.length < 12) set("interests", [...v.interests, t.slice(0, 30)]);
             setCustomInterest("");
           }}>
             Add
-          </button>
+          </Button>
         </div>
       </div>
       <Field id="languages" label="Languages" hint="Comma-separated, e.g. English, German">
-        <input id="languages" className="field" value={v.languages.join(", ")} onChange={(e) => set("languages", e.target.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8))} />
+        <Input id="languages" value={v.languages.join(", ")} onChange={(e) => set("languages", e.target.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8))} />
       </Field>
     </fieldset>,
 
@@ -351,9 +351,9 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
 
       <div className={cx("mt-6 flex items-center gap-3", mode === "edit" && "sticky bottom-20 z-10 rounded-2xl bg-card/95 p-3 shadow-[var(--shadow-lift)] ring-1 ring-line backdrop-blur md:bottom-4")}>
         {mode === "onboarding" && step > 0 && (
-          <button type="button" onClick={() => go(-1)} className={buttonClass("ghost")}>
+          <Button type="button" variant="ghost" onClick={() => go(-1)}>
             <ChevronLeft aria-hidden className="size-4" /> Back
-          </button>
+          </Button>
         )}
         <div className="flex-1" />
         {saved && mode === "edit" && (
@@ -362,14 +362,13 @@ export function ProfileForm({ initial, mode }: { initial: ProfileFormValues; mod
           </p>
         )}
         {mode === "onboarding" && step < STEPS.length - 1 ? (
-          <button type="submit" className={buttonClass("primary", "lg")}>
+          <Button type="submit" size="lg">
             Continue <ChevronRight aria-hidden className="size-4" />
-          </button>
+          </Button>
         ) : (
-          <button type="submit" disabled={pending} className={buttonClass("primary", "lg")}>
-            {pending && <Loader2 aria-hidden className="size-4 animate-spin" />}
+          <Button type="submit" size="lg" loading={pending}>
             {mode === "onboarding" ? "Finish and discover Spaces" : "Save profile"}
-          </button>
+          </Button>
         )}
       </div>
     </form>
@@ -438,27 +437,15 @@ function HabitCards({
         <p className="mt-4 text-xs text-ink-3">Flexible never counts as a disagreement. Skipped questions are left out of matching.</p>
       </div>
       <div className="mt-4 flex justify-between">
-        <button type="button" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} className={buttonClass("ghost", "sm")}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0}>
           <ChevronLeft aria-hidden className="size-4" /> Previous question
-        </button>
+        </Button>
         {index < DIMENSION_KEYS.length - 1 && (
-          <button type="button" onClick={() => { onAnswer(k, cur ?? null); setIndex(index + 1); }} className={buttonClass("ghost", "sm")}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => { onAnswer(k, cur ?? null); setIndex(index + 1); }}>
             {cur ? "Next" : "Skip"} <ChevronRight aria-hidden className="size-4" />
-          </button>
+          </Button>
         )}
       </div>
-    </div>
-  );
-}
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="hint">{hint}</p>}
     </div>
   );
 }

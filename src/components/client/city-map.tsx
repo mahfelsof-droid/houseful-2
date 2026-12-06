@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Map as MLMap, GeoJSONSource } from "maplibre-gl";
+import type { Map as MLMap } from "maplibre-gl";
 
 /**
  * Free map stack: MapLibre GL (BSD) + OpenFreeMap vector tiles (no API key, no usage limits),

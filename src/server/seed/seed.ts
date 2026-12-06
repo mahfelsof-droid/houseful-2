@@ -57,12 +57,14 @@ const TABLES_IN_DELETE_ORDER = [
   "viewings",
   "application_events",
   "applications",
+  "application_groups",
   "saved_spaces",
   "memberships",
   "availability_periods",
   "rooms",
   "listing_provenance",
   "spaces",
+  "university_verifications",
   "preferences",
   "profiles",
   "users",
@@ -152,6 +154,22 @@ export function seed(db: DB) {
         })
         .run();
       for (const pref of parsePrefs(p.prefs)) tx.insert(s.preferences).values({ userId: uid, ...pref }).run();
+      // Seed demo university verification for fictional residents & hosts (leave Sofia unverified to demo the flow).
+      if (p.key !== "sofia" && p.key !== "jonas") {
+        tx.insert(s.universityVerifications)
+          .values({
+            userId: uid,
+            status: "verified",
+            universityEmail: `${p.key}@student.unisg.ch`,
+            domain: "student.unisg.ch",
+            institutionLabel: p.university,
+            method: "seed_demo",
+            verificationCode: null,
+            verifiedAt: SEED_TIME,
+            updatedAt: SEED_TIME,
+          })
+          .run();
+      }
     }
 
     // Spaces

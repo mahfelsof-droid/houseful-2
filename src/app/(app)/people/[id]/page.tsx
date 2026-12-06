@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
-import { getPublicProfile, loadPreferences } from "@/server/services/profiles";
+import { requirePageUserId } from "@/server/auth";
+import { getPublicProfile, getPersonHistory, loadPreferences } from "@/server/services/profiles";
 import { DomainError } from "@/server/services/errors";
-import { memberships, spaces, PERSON_REVIEW_TAGS } from "@/server/db/schema";
+import { PERSON_REVIEW_TAGS } from "@/server/db/schema";
 import { personReviews, sharedHome, myReview } from "@/server/services/reviews";
 import { ReviewSummaryBlock, ReviewList, RatingChip } from "@/components/reviews";
 import { ReviewForm } from "@/components/client/review-form";
@@ -13,14 +12,14 @@ import { personReviewAction } from "@/app/actions";
 import { compatibility, scoreLabel } from "@/domain/matching";
 import { DIMENSIONS } from "@/domain/preferences";
 import { HabitMeters } from "@/components/compatibility";
-import { Avatar, Badge, Card, LinkButton, Notice } from "@/components/ui";
-import { STUDENT_STATUS, STUDY_LEVEL, cx } from "@/lib/format";
+import { Avatar, Badge, Card, LinkButton, Notice, VerificationBadge } from "@/components/ui";
+import { STUDENT_STATUS, STUDY_LEVEL, cx, formatDate } from "@/lib/format";
 import { interestEmoji } from "@/lib/interests";
-import { ArrowLeft, GraduationCap, Languages, Home, MapPin, Pencil, ShieldQuestion } from "lucide-react";
+import { ArrowLeft, GraduationCap, Languages, Home, MapPin, Pencil, Users } from "lucide-react";
 
 export default async function PersonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   let person;
   try {
@@ -32,13 +31,9 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   const isMe = id === uid;
   const myPrefs = loadPreferences(db, [uid]).get(uid) ?? {};
   const pair = isMe ? null : compatibility(myPrefs, person.preferences);
-  const homes = db
-    .select({ slug: spaces.slug, name: spaces.name, area: spaces.area, photos: spaces.photos, role: memberships.role })
-    .from(memberships)
-    .innerJoin(spaces, eq(spaces.id, memberships.spaceId))
-    .where(and(eq(memberships.userId, id), eq(memberships.status, "active")))
-    .all()
-    .filter((h, i, a) => a.findIndex((x) => x.slug === h.slug) === i);
+  const { stays, flatmates } = getPersonHistory(db, id);
+  const homes = stays.filter((s) => s.phase !== "past").filter((h, i, a) => a.findIndex((x) => x.slug === h.slug) === i);
+  const pastHomes = stays.filter((s) => s.phase === "past");
   const rs = personReviews(db, id);
   const canReview = !isMe && !!sharedHome(db, uid, id);
   const mine = canReview ? myReview(db, uid, { kind: "person", subjectUserId: id }) : null;
@@ -85,9 +80,8 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                 {person.languages.join(", ")}
               </li>
             )}
-            <li className="flex items-center gap-1.5 text-ink-3">
-              <ShieldQuestion aria-hidden className="size-4" />
-              University not verified (demo)
+            <li className="flex items-center gap-1.5">
+              <VerificationBadge verification={person.verification} />
             </li>
           </ul>
         </div>
@@ -193,9 +187,9 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                 {homes.map((h) => (
                   <li key={h.slug}>
                     <Link href={`/spaces/${h.slug}`} className="group flex items-center gap-3">
-                      {h.photos[0] && (
+                      {h.photo && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={h.photos[0].src} alt="" className="size-14 rounded-xl object-cover" />
+                        <img src={h.photo} alt="" className="size-14 rounded-xl object-cover" />
                       )}
                       <span className="min-w-0">
                         <span className="flex items-center gap-1 font-bold group-hover:underline">
@@ -209,6 +203,49 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                   </li>
                 ))}
               </ul>
+            </Card>
+          )}
+          {(pastHomes.length > 0 || flatmates.length > 0) && (
+            <Card className="space-y-4">
+              {pastHomes.length > 0 && (
+                <div>
+                  <p className="text-xs font-bold text-ink-3 uppercase">Past households</p>
+                  <ul className="mt-2 space-y-2 text-sm">
+                    {pastHomes.map((h) => (
+                      <li key={`${h.spaceId}-${h.startDate}`}>
+                        <Link href={`/spaces/${h.slug}`} className="font-semibold hover:underline">
+                          {h.name}
+                        </Link>
+                        <p className="text-xs text-ink-3">
+                          {formatDate(h.startDate)} – {h.endDate ? formatDate(h.endDate) : "present"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {flatmates.length > 0 && (
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-ink-3 uppercase">
+                    <Users aria-hidden className="size-3.5" /> Flatmates lived with
+                  </p>
+                  <ul className="mt-2.5 space-y-2.5">
+                    {flatmates.map((f) => (
+                      <li key={f.profile.id}>
+                        <Link href={`/people/${f.profile.id}`} className="group flex items-center gap-2.5">
+                          <Avatar id={f.profile.id} name={f.profile.displayName} photoUrl={f.profile.photoUrl} size={32} />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold group-hover:underline">{f.profile.displayName}</span>
+                            <span className="block truncate text-xs text-ink-3">
+                              {f.spaceName} · {f.monthsTogether > 0 ? `${f.monthsTogether} mo` : formatDate(f.overlapStart)}
+                            </span>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </Card>
           )}
           {person.isFictional && <Notice tone="demo">This person is fictional. Any resemblance to real students is unintended.</Notice>}

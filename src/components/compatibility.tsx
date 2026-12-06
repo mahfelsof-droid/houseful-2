@@ -1,4 +1,4 @@
-import type { HouseholdResult, PairResult } from "@/domain/matching";
+import type { HouseholdResult } from "@/domain/matching";
 import { scoreLabel } from "@/domain/matching";
 import { DIMENSIONS, DIMENSION_KEYS, describeAnswer, type PreferenceSet } from "@/domain/preferences";
 import { cx } from "@/lib/format";
@@ -28,12 +28,6 @@ export function FitPill({ result, className }: { result: HouseholdResult | null;
       <span className="font-medium opacity-90">household fit</span>
     </span>
   );
-}
-
-export function PersonFit({ result }: { result: PairResult | undefined }) {
-  if (!result) return null;
-  if (result.kind === "insufficient") return <span className="text-xs text-ink-3">Not enough info</span>;
-  return <span className="text-xs font-semibold text-pine tabular-nums">{result.score}% match</span>;
 }
 
 /** Full explanation, used on the Space page, request page and profiles. */

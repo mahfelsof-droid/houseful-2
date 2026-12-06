@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { getPlace, getSpaceDetail } from "@/server/services/spaces";
 import { getOwnProfile } from "@/server/services/profiles";
 import { DomainError } from "@/server/services/errors";
 import { createRequestAction } from "@/app/actions";
 import { ActionForm, SubmitButton } from "@/components/client/action-form";
 import { FitPill } from "@/components/compatibility";
-import { Avatar, Badge, Card, Dl, Notice } from "@/components/ui";
+import { Avatar, Badge, Card, Dl, Field, Input, Notice, Textarea } from "@/components/ui";
 import { formatDate, money, STUDENT_STATUS, STUDY_LEVEL, FURNISHED } from "@/lib/format";
 import { todayIso } from "@/domain/dates";
 import { ArrowLeft } from "lucide-react";
@@ -17,7 +17,7 @@ export const metadata = { title: "Request a place" };
 
 export default async function RequestPage({ params }: { params: Promise<{ slug: string; periodId: string }> }) {
   const { slug, periodId } = await params;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   let place, detail;
   try {
@@ -62,37 +62,31 @@ export default async function RequestPage({ params }: { params: Promise<{ slug: 
               <fieldset>
                 <legend className="field-label">Your dates</legend>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="startDate" className="text-xs text-ink-3">
-                      Move in
-                    </label>
-                    <input id="startDate" name="startDate" type="date" required min={free.start < today ? today : free.start} max={free.end ?? undefined} defaultValue={lo} className="field" />
-                  </div>
-                  <div>
-                    <label htmlFor="endDate" className="text-xs text-ink-3">
-                      Move out {free.end ? "" : "(optional — leave empty for open-ended)"}
-                    </label>
-                    <input id="endDate" name="endDate" type="date" required={!!free.end} min={free.start} max={free.end ?? undefined} defaultValue={hi} className="field" />
-                  </div>
+                  <Field id="startDate" label="Move in" labelClassName="text-xs text-ink-3">
+                    <Input id="startDate" name="startDate" type="date" required min={free.start < today ? today : free.start} max={free.end ?? undefined} defaultValue={lo} />
+                  </Field>
+                  <Field id="endDate" label={`Move out ${free.end ? "" : "(optional — leave empty for open-ended)"}`} labelClassName="text-xs text-ink-3">
+                    <Input id="endDate" name="endDate" type="date" required={!!free.end} min={free.start} max={free.end ?? undefined} defaultValue={hi} />
+                  </Field>
                 </div>
                 <p className="hint">
                   This place is free {formatDate(free.start < today ? today : free.start)} – {free.end ? formatDate(free.end) : "open-ended"}
                   {p.minStayMonths ? ` · minimum stay ${p.minStayMonths} months` : ""}.
                 </p>
               </fieldset>
-              <div>
-                <label htmlFor="intro" className="field-label">
-                  Introduce yourself
-                </label>
-                <textarea id="intro" name="intro" rows={5} required minLength={20} maxLength={1000} defaultValue={me.intro} className="field resize-y" />
-                <p className="hint">Prefilled from your profile. Say why this household appeals to you.</p>
-              </div>
-              <div>
-                <label htmlFor="householdQuestion" className="field-label">
-                  A question for the household <span className="font-normal text-ink-3">(optional)</span>
-                </label>
-                <input id="householdQuestion" name="householdQuestion" maxLength={300} placeholder="e.g. How do you split groceries?" className="field" />
-              </div>
+              <Field id="intro" label="Introduce yourself" hint="Prefilled from your profile. Say why this household appeals to you.">
+                <Textarea id="intro" name="intro" rows={5} required minLength={20} maxLength={1000} defaultValue={me.intro} className="resize-y" />
+              </Field>
+              <Field
+                id="householdQuestion"
+                label={
+                  <>
+                    A question for the household <span className="font-normal text-ink-3">(optional)</span>
+                  </>
+                }
+              >
+                <Input id="householdQuestion" name="householdQuestion" maxLength={300} placeholder="e.g. How do you split groceries?" />
+              </Field>
               <Notice>
                 Sending a request doesn&apos;t make you a member or give access to the household&apos;s private chat. You&apos;ll talk with the main tenant first; acceptance, landlord consent and
                 signatures are separate steps.

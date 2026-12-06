@@ -1,20 +1,21 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { getConversation } from "@/server/services/messaging";
 import { DomainError } from "@/server/services/errors";
 import { Thread } from "@/components/thread";
 import { Card, Notice, Avatar } from "@/components/ui";
 import { StatusBadge } from "@/components/status";
 import { formatDate, money } from "@/lib/format";
+import { isClosed } from "@/domain/applications";
 import { ArrowLeft } from "lucide-react";
 
 export const metadata = { title: "Conversation" };
 
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   let conv;
   try {
     conv = getConversation(getDb(), uid, id);
@@ -32,9 +33,9 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
     }
     throw e;
   }
-  const { conversation: c, space, application: app, room } = conv;
+  const { conversation: c, space, application: app, group, room } = conv;
   const others = conv.participants.filter((p) => p.id !== uid);
-  const closed = app && (app.status === "declined" || app.status === "withdrawn");
+  const closed = group ? isClosed(group.status) : app ? isClosed(app.status) : false;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -65,11 +66,11 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
             </p>
           </div>
         </div>
-        {app && (
+        {(group || app) && (
           <div className="flex items-center gap-2">
-            <StatusBadge status={app.status} />
-            <Link href={`/requests/${app.id}`} className="text-sm font-semibold text-pine hover:underline">
-              View request
+            <StatusBadge status={group ? group.status : app!.status} />
+            <Link href={group ? `/requests/group/${group.id}` : `/requests/${app!.id}`} className="text-sm font-semibold text-pine hover:underline">
+              {group ? "View group request" : "View request"}
             </Link>
           </div>
         )}

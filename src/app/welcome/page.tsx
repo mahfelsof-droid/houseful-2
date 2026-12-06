@@ -1,7 +1,7 @@
 import { enterAs, startFresh } from "@/app/actions";
 import { getViewer } from "@/server/auth";
 import { Logo } from "@/components/logo";
-import { Avatar, buttonClass, DemoTag } from "@/components/ui";
+import { Avatar, Button, DemoTag } from "@/components/ui";
 import { Plus, ArrowRight, GraduationCap, KeyRound, Plane, UserPlus } from "lucide-react";
 import Link from "next/link";
 
@@ -71,9 +71,9 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
 
           {viewer && (
             <form action={enterAs.bind(null, viewer.id, "/")} className="mt-5">
-              <button className={buttonClass("primary", "lg")}>
+              <Button type="submit" size="lg">
                 Continue as {viewer.profile.firstName} <ArrowRight aria-hidden className="size-4" />
-              </button>
+              </Button>
             </form>
           )}
         </div>
@@ -133,7 +133,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
                 </div>
                 <p className="mt-3 flex-1 text-sm text-ink-2">{p.blurb}</p>
                 <form action={enterAs.bind(null, p.id, p.to ?? "/")} className="mt-4">
-                  <button className={buttonClass(p.id === "u_sofia" ? "primary" : "secondary", "md", "w-full")}>{p.cta}</button>
+                  <Button type="submit" variant={p.id === "u_sofia" ? "primary" : "secondary"} className="w-full">{p.cta}</Button>
                 </form>
               </li>
             ))}
@@ -149,7 +149,7 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
               </div>
               <p className="mt-3 flex-1 text-sm text-ink-2">Go through onboarding yourself: profile, stay, introduction and the seven household questions.</p>
               <form action={startFresh} className="mt-4">
-                <button className={buttonClass("secondary", "md", "w-full")}>Create a demo profile</button>
+                <Button type="submit" variant="secondary" className="w-full">Create a demo profile</Button>
               </form>
             </li>
           </ul>

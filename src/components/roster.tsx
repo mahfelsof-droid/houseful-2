@@ -3,6 +3,7 @@ import { Plus, ArrowRight, Clock } from "lucide-react";
 import type { RosterSlot } from "@/server/services/spaces";
 import type { PairResult } from "@/domain/matching";
 import { Avatar } from "@/components/ui";
+import { ShieldCheck } from "lucide-react";
 import { cx, formatDate, money } from "@/lib/format";
 
 /** Segmented "x of y taken" meter. */
@@ -18,41 +19,6 @@ export function FillMeter({ taken, total, open, className }: { taken: number; to
         {taken} of {total} taken
         {open > 0 && <span className="text-clay-600"> · {open} open</span>}
       </span>
-    </div>
-  );
-}
-
-/** Compact roster for cards: residents' faces followed by open seats. */
-export function RosterStrip({
-  residents,
-  openCount,
-  max = 6,
-}: {
-  residents: { userId: string; name: string; photoUrl: string | null }[];
-  openCount: number;
-  max?: number;
-}) {
-  const shown = residents.slice(0, max);
-  const openShown = Math.min(openCount, Math.max(0, max - shown.length + 1));
-  return (
-    <div className="flex items-center">
-      <ul className="flex -space-x-2" aria-label={`${residents.length} resident${residents.length === 1 ? "" : "s"}`}>
-        {shown.map((r) => (
-          <li key={r.userId} title={r.name}>
-            <Avatar id={r.userId} name={r.name} photoUrl={r.photoUrl} size={32} ring />
-            <span className="sr-only">{r.name}</span>
-          </li>
-        ))}
-      </ul>
-      {openShown > 0 && (
-        <ul className={cx("flex -space-x-1.5", shown.length > 0 && "ml-1.5")} aria-label={`${openCount} open place${openCount === 1 ? "" : "s"}`}>
-          {Array.from({ length: openShown }).map((_, i) => (
-            <li key={i} className="flex size-8 items-center justify-center rounded-full border-[1.5px] border-dashed border-clay bg-clay-50 ring-[3px] ring-card">
-              <Plus aria-hidden className="size-3.5 text-clay" strokeWidth={2.5} />
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -91,8 +57,11 @@ export function Roster({
                 className="group flex h-full flex-col items-center rounded-2xl bg-card p-4 text-center shadow-[var(--shadow-card)] ring-1 ring-line/70 transition-shadow hover:shadow-[var(--shadow-lift)]"
               >
                 <Avatar id={r.userId} name={r.profile.displayName} photoUrl={r.profile.photoUrl} size={64} />
-                <span className="mt-3 text-[15px] font-semibold group-hover:underline">
+                <span className="mt-3 inline-flex items-center gap-1 text-[15px] font-semibold group-hover:underline">
                   {r.profile.firstName}
+                  {r.profile.verification.status === "verified" && (
+                    <ShieldCheck aria-label="Verified student (demo)" className="size-3.5 shrink-0 text-pine" />
+                  )}
                   {isMe && " (you)"}
                 </span>
                 <span className="text-xs text-ink-3">{ROLE[r.role]}</span>

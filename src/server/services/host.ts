@@ -1,14 +1,17 @@
 import { and, eq, inArray, asc } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { newId, nowIso } from "../db/client";
-import { spaces, rooms, availabilityPeriods, memberships, listingProvenance, conversations, conversationParticipants, applications } from "../db/schema";
-import { spaceSchema, roomSchema, periodSchema } from "../validation";
-import { rangesOverlap, todayIso } from "@/domain/dates";
+import { spaces, rooms, availabilityPeriods, memberships, listingProvenance, conversations, conversationParticipants, applications, messages } from "../db/schema";
+import { spaceSchema, roomSchema, periodSchema, endMembershipSchema } from "../validation";
+import { formatDate, rangesOverlap, todayIso } from "@/domain/dates";
 import { getPublicProfiles } from "./profiles";
 import { conflict, forbidden, invalid, notFound } from "./errors";
 import type { ApplicationStatus } from "@/domain/applications";
 
-function requireHost(db: DB, viewerId: string, spaceId: string) {
+type TX = Parameters<Parameters<DB["transaction"]>[0]>[0];
+type Q = DB | TX;
+
+function requireHost(db: Q, viewerId: string, spaceId: string) {
   const s = db.select().from(spaces).where(eq(spaces.id, spaceId)).get();
   if (!s) throw notFound("That Space");
   if (s.hostUserId !== viewerId) throw forbidden("Only the main tenant can manage this Space.");
@@ -223,4 +226,56 @@ export function closePeriod(db: DB, viewerId: string, periodId: string) {
     .get();
   if (holding) throw conflict("An accepted request is completing paperwork for this place. Resolve it before closing the place.");
   db.update(availabilityPeriods).set({ status: "closed" }).where(eq(availabilityPeriods.id, periodId)).run();
+}
+
+/** Ends an active non-host membership and removes the former resident from the household chat. */
+export function endMembership(db: DB, viewerId: string, input: unknown, today = todayIso()) {
+  const parsed = endMembershipSchema.safeParse(input);
+  if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? "Please check the end date.");
+  const v = parsed.data;
+  db.transaction(
+    (tx) => {
+      const m = tx.select().from(memberships).where(eq(memberships.id, v.membershipId)).get();
+      if (!m) throw notFound("That membership");
+      requireHost(tx, viewerId, m.spaceId);
+      if (m.status !== "active") throw invalid("This membership has already ended.");
+      if (m.role === "main_tenant") throw forbidden("You cannot end the main tenant's membership.");
+      if (v.endDate && v.endDate < m.startDate) throw invalid("End date cannot be before the membership start date.");
+      const effectiveEnd = v.endDate ?? (today >= m.startDate ? today : m.startDate);
+
+      tx.update(memberships).set({ status: "ended", endDate: effectiveEnd }).where(eq(memberships.id, m.id)).run();
+
+      const stillActive = tx
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(and(eq(memberships.spaceId, m.spaceId), eq(memberships.userId, m.userId), eq(memberships.status, "active")))
+        .get();
+      const house = tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.spaceId, m.spaceId), eq(conversations.kind, "household")))
+        .get();
+      if (house) {
+        if (!stillActive) {
+          tx.delete(conversationParticipants)
+            .where(and(eq(conversationParticipants.conversationId, house.id), eq(conversationParticipants.userId, m.userId)))
+            .run();
+        }
+        const prof = getPublicProfiles(db, [m.userId]).get(m.userId);
+        const now = nowIso();
+        tx.insert(messages)
+          .values({
+            id: newId("msg"),
+            conversationId: house.id,
+            senderId: null,
+            body: `${prof?.firstName ?? "A resident"}'s membership ended (${formatDate(effectiveEnd)}).`,
+            kind: "system",
+            isSample: false,
+            createdAt: now,
+          })
+          .run();
+      }
+    },
+    { behavior: "immediate" },
+  );
 }

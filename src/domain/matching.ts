@@ -195,3 +195,41 @@ export function scoreLabel(score: number): string {
   if (score >= 55) return "Some differences";
   return "Different habits";
 }
+
+export type GroupHouseholdResult =
+  | {
+      kind: "score";
+      score: number;
+      lowestMember: { id: string; name: string; score: number };
+      perMember: { id: string; name: string; result: HouseholdResult }[];
+    }
+  | {
+      kind: "insufficient";
+      perMember: { id: string; name: string; result: HouseholdResult }[];
+    };
+
+export function groupHouseholdCompatibility(
+  applicants: HouseholdMember[],
+  residents: HouseholdMember[],
+  config: MatchingConfig = DEFAULT_MATCHING_CONFIG,
+): GroupHouseholdResult {
+  const perMember = applicants.map((a) => ({
+    id: a.id,
+    name: a.name,
+    result: householdCompatibility(a.preferences, residents, config),
+  }));
+  const scored = perMember.filter((m) => m.result.kind === "score") as {
+    id: string;
+    name: string;
+    result: Extract<HouseholdResult, { kind: "score" }>;
+  }[];
+  if (scored.length === 0) return { kind: "insufficient", perMember };
+  const score = Math.round(scored.reduce((s, m) => s + m.result.score, 0) / scored.length);
+  const lowest = scored.reduce((lo, m) => (m.result.score < lo.result.score ? m : lo), scored[0]);
+  return {
+    kind: "score",
+    score,
+    lowestMember: { id: lowest.id, name: lowest.name, score: lowest.result.score },
+    perMember,
+  };
+}

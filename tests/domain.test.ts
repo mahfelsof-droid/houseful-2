@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { freeIntervals, stayFit, conflictsWith } from "@/domain/occupancy";
 import { rangesOverlap, monthsBetween, isIsoDate, formatDate } from "@/domain/dates";
-import { canTransition, assertTransition, confirmationBlockers, TransitionError } from "@/domain/applications";
+import { canTransition, allowedTransitions, assertTransition, confirmationBlockers, TransitionError } from "@/domain/applications";
 import { evaluatePlace, placePasses, rulesPass } from "@/domain/eligibility";
 
 describe("dates", () => {
@@ -60,6 +60,9 @@ describe("application state machine", () => {
     expect(canTransition("accepted", "confirmed", "host")).toBe(false);
     expect(canTransition("submitted", "withdrawn", "host")).toBe(false);
     expect(canTransition("declined", "accepted", "host")).toBe(false);
+    expect(canTransition("declined", "conversation", "host")).toBe(true);
+    expect(canTransition("declined", "conversation", "applicant")).toBe(false);
+    expect(allowedTransitions("declined", "host")).toEqual(["conversation"]);
     expect(canTransition("confirmed", "withdrawn", "applicant")).toBe(false);
     expect(() => assertTransition("paperwork", "confirmed", "applicant")).toThrow(TransitionError);
   });

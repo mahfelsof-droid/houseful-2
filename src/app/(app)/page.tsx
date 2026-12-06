@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { discoverSpaces, type DiscoveryFilters } from "@/server/services/spaces";
 import { getOwnProfile } from "@/server/services/profiles";
 import { SpaceCard, OpenPlaceCard } from "@/components/space-card";
-import { EmptyState, buttonClass } from "@/components/ui";
+import { EmptyState, Input, LinkButton } from "@/components/ui";
+import { Pagination } from "@/components/pagination";
 import { formatDate, money, cx } from "@/lib/format";
 import { isIsoDate, todayIso } from "@/domain/dates";
 import { SearchX, Search, ChevronDown, Check, Sparkles, X } from "lucide-react";
@@ -20,65 +21,80 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export default async function DiscoverPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   const me = getOwnProfile(db, uid);
 
   // With no query, start from the student's own budget and dates.
-  const pristine = Object.keys(sp).filter((k) => k !== "welcome" && k !== "view").length === 0;
+  const pristine = Object.keys(sp).filter((k) => k !== "welcome" && k !== "view" && k !== "page").length === 0;
   const fromProfile = pristine && !!(me.budgetMaxChf || me.arrivalDate);
   const justOnboarded = one(sp.welcome) === "1";
   const view = one(sp.view) === "places" ? "places" : one(sp.view) === "map" ? "map" : "spaces";
+  const pageNum = Math.max(1, Number(one(sp.page)) || 1);
   const state: Record<string, string> = {
     q: one(sp.q),
+    area: one(sp.area),
     moveIn: pristine ? (me.arrivalDate ?? "") : one(sp.moveIn),
     moveOut: pristine ? (me.departureDate ?? "") : one(sp.moveOut),
+    minRent: one(sp.minRent),
     maxRent: pristine ? (me.budgetMaxChf ? String(me.budgetMaxChf) : "") : one(sp.maxRent),
     minPlaces: one(sp.minPlaces),
     furnished: one(sp.furnished),
     smokeFree: one(sp.smokeFree),
     guests: one(sp.guests),
+    pets: one(sp.pets),
     sort: one(sp.sort),
     view: view === "spaces" ? "" : view,
+    page: pageNum > 1 ? String(pageNum) : "",
   };
-  /** Build a URL from the current state with some keys changed. */
+  /** Build a URL from the current state with some keys changed (resets page unless explicitly passed). */
   const href = (patch: Record<string, string | null>) => {
-    const next = { ...state, ...patch };
+    const next = { ...state, ...("page" in patch ? {} : { page: "" }), ...patch };
     const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][]).toString();
     return qs ? `/?${qs}` : "/?all=1";
   };
 
+  const PAGE_SIZE = 12;
   const filters: DiscoveryFilters = {
     q: state.q || null,
+    area: state.area || null,
+    minRent: Number(state.minRent) || null,
     maxRent: Number(state.maxRent) || null,
     stay: isIsoDate(state.moveIn) ? { start: state.moveIn, end: isIsoDate(state.moveOut) && state.moveOut >= state.moveIn ? state.moveOut : null } : null,
     minPlaces: Number(state.minPlaces) || null,
     furnishedOnly: state.furnished === "1",
     smokeFree: state.smokeFree === "1",
     guestsWelcome: state.guests === "1",
-    sort: (["match", "rent", "available"].includes(state.sort) ? state.sort : "match") as DiscoveryFilters["sort"],
+    petsAllowed: state.pets === "1",
+    sort: (["match", "rent", "available", "commute"].includes(state.sort) ? state.sort : "match") as DiscoveryFilters["sort"],
+    page: pageNum,
+    pageSize: PAGE_SIZE,
+    paginate: view !== "places",
   };
   const result = discoverSpaces(db, uid, filters);
-  if (state.sort === "commute") {
-    const mins = (slug: string) => commuteFor(slug)?.minutes ?? 999;
-    result.cards.sort((a, b) => mins(a.slug) - mins(b.slug));
-  }
   const hasHabits = Object.values(me.preferences).filter(Boolean).length >= 4;
 
   // Open places feed: one entry per free place, like open matches.
-  const places = result.cards
-    .flatMap((c) => c.places.map((p) => ({ card: c, place: p })))
-    .sort((a, b) =>
-      state.sort === "commute"
-        ? (commuteFor(a.card.slug)?.minutes ?? 999) - (commuteFor(b.card.slug)?.minutes ?? 999)
-        : filters.sort === "rent"
-        ? a.place.rentChf - b.place.rentChf
-        : filters.sort === "available"
-          ? (a.place.availableFrom ?? "") < (b.place.availableFrom ?? "")
-            ? -1
-            : 1
-          : (b.card.household?.kind === "score" ? b.card.household.score : -1) - (a.card.household?.kind === "score" ? a.card.household.score : -1),
-    );
+  const allPlaces =
+    view === "places"
+      ? result.cards
+          .flatMap((c) => c.places.map((p) => ({ card: c, place: p })))
+          .sort((a, b) =>
+            filters.sort === "commute"
+              ? (commuteFor(a.card.slug)?.minutes ?? 999) - (commuteFor(b.card.slug)?.minutes ?? 999)
+              : filters.sort === "rent"
+                ? a.place.rentChf - b.place.rentChf
+                : filters.sort === "available"
+                  ? (a.place.availableFrom ?? "") < (b.place.availableFrom ?? "")
+                    ? -1
+                    : 1
+                  : (b.card.household?.kind === "score" ? b.card.household.score : -1) - (a.card.household?.kind === "score" ? a.card.household.score : -1),
+          )
+      : result.cards.flatMap((c) => c.places.map((p) => ({ card: c, place: p })));
+  const placesTotalPages = Math.max(1, Math.ceil(allPlaces.length / PAGE_SIZE));
+  const placesPage = Math.min(pageNum, placesTotalPages);
+  const places = view === "places" ? allPlaces.slice((placesPage - 1) * PAGE_SIZE, placesPage * PAGE_SIZE) : allPlaces;
+  const placesCountTotal = view === "places" ? allPlaces.length : result.cards.reduce((s, c) => s + c.places.length, 0);
 
   // Move-in month strip: the next 9 months
   const today = todayIso();
@@ -124,18 +140,18 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
             Search Spaces
           </label>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-ink-3" />
-          <input id="q" name="q" defaultValue={state.q} placeholder="Search area, street, postcode…" className="field h-12 rounded-full pl-11 shadow-[var(--shadow-card)]" />
+          <Input id="q" name="q" defaultValue={state.q} placeholder="Search area, street, postcode…" className="h-12 rounded-full pl-11 shadow-[var(--shadow-card)]" />
           {Object.entries(state)
-            .filter(([k, v]) => k !== "q" && v)
+            .filter(([k, v]) => k !== "q" && k !== "page" && v)
             .map(([k, v]) => (
               <input key={k} type="hidden" name={k} value={v} />
             ))}
         </form>
         <nav aria-label="View" className="inline-flex self-start rounded-full bg-card p-1 shadow-[var(--shadow-card)] ring-1 ring-line">
           {[
-            ["spaces", "Spaces", result.cards.length],
-            ["places", "Open places", places.length],
-            ["map", "Map", result.cards.length],
+            ["spaces", "Spaces", result.totalMatched],
+            ["places", "Open places", placesCountTotal],
+            ["map", "Map", result.allMapPoints.length],
           ].map(([k, label, n]) => (
             <Link
               key={k as string}
@@ -213,6 +229,26 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         <ToggleChip on={state.guests === "1"} href={href({ guests: state.guests === "1" ? null : "1" })}>
           Guests welcome
         </ToggleChip>
+        <ToggleChip on={state.pets === "1"} href={href({ pets: state.pets === "1" ? null : "1" })}>
+          Pets allowed
+        </ToggleChip>
+        <details className="group relative">
+          <summary className={cx(chip(!!state.area), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
+            {state.area ? state.area : "Area"}
+            <ChevronDown aria-hidden className="size-3.5 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="absolute z-20 mt-2 max-h-64 w-56 overflow-y-auto rounded-2xl bg-card p-2 shadow-[var(--shadow-lift)] ring-1 ring-line">
+            {result.availableAreas.map((a) => (
+              <Link key={a} href={href({ area: a })} className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium hover:bg-paper">
+                {a}
+                {state.area === a && <Check aria-hidden className="size-4 text-clay" />}
+              </Link>
+            ))}
+            <Link href={href({ area: null })} className="block rounded-xl px-3 py-2 text-sm font-medium text-ink-2 hover:bg-paper">
+              All areas
+            </Link>
+          </div>
+        </details>
         <details className="group relative ml-auto">
           <summary className={cx(chip(false), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
             <span className="text-ink-3">Sort:</span> {activeSort[1]}
@@ -232,7 +268,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
       {/* Status line */}
       <div className="mt-5 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2" aria-live="polite">
         <h2 id="results-heading" className="font-bold text-ink">
-          {view === "places" ? `${places.length} open places` : `${result.cards.length} of ${result.totalPublished} Spaces${view === "map" ? " on the map" : ""}`}
+          {view === "places" ? `${allPlaces.length} open places` : `${result.totalMatched} of ${result.totalPublished} Spaces${view === "map" ? " on the map" : ""}`}
         </h2>
         {filters.stay && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-clay-50 px-3 py-1 text-xs font-bold text-clay-600">
@@ -250,7 +286,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
             </Link>
           </span>
         )}
-        {!pristine && Object.entries(state).some(([k, v]) => v && k !== "view" && k !== "sort") && (
+        {!pristine && Object.entries(state).some(([k, v]) => v && k !== "view" && k !== "sort" && k !== "page") && (
           <Link href={view === "spaces" ? "/?all=1" : `/?all=1&view=${view}`} className="text-xs font-bold text-ink-3 hover:text-ink">
             Clear all
           </Link>
@@ -262,9 +298,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
           <p>
             <strong>See how you&apos;d fit.</strong> Answer at least 4 of the 7 household questions and every Space shows a fit score.
           </p>
-          <Link href="/profile#habits" className={buttonClass("primary", "sm")}>
+          <LinkButton href="/profile#habits" size="sm">
             Add your habits
-          </Link>
+          </LinkButton>
         </div>
       )}
 
@@ -273,9 +309,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
           icon={<SearchX className="size-8" />}
           title="Nothing matches these filters"
           action={
-            <Link href="/?all=1" className={buttonClass("secondary")}>
+            <LinkButton href="/?all=1" variant="secondary">
               Clear filters
-            </Link>
+            </LinkButton>
           }
         >
           Try another month, a higher budget or fewer house-rule filters.
@@ -290,50 +326,57 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
                 { id: "hsg", ...LANDMARKS.hsg, icon: "university" },
                 { id: "station", ...LANDMARKS.station, icon: "station" },
               ]}
-              points={result.cards
-                .filter((c) => c.geo)
-                .map(
-                  (c): MapPoint => ({
-                    id: c.id,
-                    name: c.name,
-                    label: money(c.minRent),
-                    lat: c.geo!.lat,
-                    lng: c.geo!.lng,
-                    precision: c.geo!.precision,
-                    href: `/spaces/${c.slug}`,
-                    photo: c.photo?.src,
-                    sub: `${c.area}${commuteFor(c.slug) ? ` · ${commuteFor(c.slug)!.minutes} min to HSG` : ""}`,
-                  }),
-                )}
+              points={result.allMapPoints.map(
+                (c): MapPoint => ({
+                  id: c.id,
+                  name: c.name,
+                  label: money(c.minRent),
+                  lat: c.geo.lat,
+                  lng: c.geo.lng,
+                  precision: c.geo.precision,
+                  href: `/spaces/${c.slug}`,
+                  photo: c.photo,
+                  sub: `${c.area}${commuteFor(c.slug) ? ` · ${commuteFor(c.slug)!.minutes} min to HSG` : ""}`,
+                }),
+              )}
             />
             <p className="mt-2 text-xs text-ink-3">
               Black pins sit on the flat&apos;s street (never the house number); dashed pins and circles mark an approximate area. Map data © OpenStreetMap contributors · tiles by OpenFreeMap.
             </p>
           </div>
-          <ul aria-labelledby="results-heading" className="grid gap-x-5 gap-y-8 sm:grid-cols-2 lg:order-1">
-            {result.cards.map((c) => (
-              <li key={c.id}>
+          <div className="lg:order-1">
+            <ul aria-labelledby="results-heading" className="grid gap-x-5 gap-y-8 sm:grid-cols-2">
+              {result.cards.map((c) => (
+                <li key={c.id}>
+                  <SpaceCard card={c} />
+                </li>
+              ))}
+            </ul>
+            <Pagination page={result.page} totalPages={result.totalPages} totalItems={result.totalMatched} itemLabel="Spaces" hrefForPage={(p) => href({ page: p > 1 ? String(p) : null })} />
+          </div>
+        </div>
+      ) : view === "places" ? (
+        <>
+          <ul aria-labelledby="results-heading" className="grid gap-3 lg:grid-cols-2">
+            {places.map(({ card, place }, i) => (
+              <li key={place.periodId} className="animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}>
+                <OpenPlaceCard card={card} place={place} />
+              </li>
+            ))}
+          </ul>
+          <Pagination page={placesPage} totalPages={placesTotalPages} totalItems={allPlaces.length} itemLabel="open places" hrefForPage={(p) => href({ page: p > 1 ? String(p) : null })} />
+        </>
+      ) : (
+        <>
+          <ul aria-labelledby="results-heading" className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
+            {result.cards.map((c, i) => (
+              <li key={c.id} className="animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}>
                 <SpaceCard card={c} />
               </li>
             ))}
           </ul>
-        </div>
-      ) : view === "places" ? (
-        <ul aria-labelledby="results-heading" className="grid gap-3 lg:grid-cols-2">
-          {places.map(({ card, place }, i) => (
-            <li key={place.periodId} className="animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}>
-              <OpenPlaceCard card={card} place={place} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul aria-labelledby="results-heading" className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-          {result.cards.map((c, i) => (
-            <li key={c.id} className="animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}>
-              <SpaceCard card={c} />
-            </li>
-          ))}
-        </ul>
+          <Pagination page={result.page} totalPages={result.totalPages} totalItems={result.totalMatched} itemLabel="Spaces" hrefForPage={(p) => href({ page: p > 1 ? String(p) : null })} />
+        </>
       )}
       <p className="mt-8 text-center text-xs text-ink-3">
         Residents shown as of {formatDate(result.refDate)} · Eligibility filters and household fit are calculated separately · All people are fictional

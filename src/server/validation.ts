@@ -156,3 +156,62 @@ export const signSchema = z.object({
   applicationId: z.string().min(1),
   typedName: z.string().trim().min(3, "Type your full name to sign.").max(80),
 });
+
+export const endMembershipSchema = z.object({
+  membershipId: z.string().min(1),
+  endDate: optionalIsoDate,
+});
+
+export const agreementTermsSchema = z
+  .object({
+    applicationId: z.string().min(1),
+    rentChf: z.coerce.number().int().min(100, "Rent looks too low.").max(5000, "Rent looks too high."),
+    depositChf: z.coerce.number().int().min(0, "Deposit cannot be negative.").max(15000, "Deposit looks too high."),
+    startDate: isoDate,
+    endDate: optionalIsoDate,
+    noticeTerms: z.string().trim().min(5, "Add notice terms.").max(400),
+    utilitiesIncluded: z.boolean(),
+  })
+  .refine((a) => !a.endDate || a.endDate >= a.startDate, { message: "End date must be after start date.", path: ["endDate"] });
+
+export const startVerificationSchema = z.object({
+  email: z.string().trim().email("Enter a valid university e-mail address.").max(120),
+});
+
+export const confirmVerificationSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit demo verification code."),
+});
+
+export const groupMemberSchema = z
+  .object({
+    userId: z.string().min(1),
+    periodId: z.string().min(1),
+    startDate: isoDate,
+    endDate: optionalIsoDate,
+  })
+  .refine((a) => !a.endDate || a.endDate >= a.startDate, { message: "End date must be after start date.", path: ["endDate"] });
+
+export const groupApplicationSchema = z
+  .object({
+    spaceId: z.string().min(1),
+    members: z
+      .array(groupMemberSchema)
+      .min(2, "Choose at least 2 people and 2 places for a group request.")
+      .max(4, "A group request can include at most 4 people."),
+    intro: z.string().trim().min(20, "Write at least a couple of sentences (20+ characters).").max(1000),
+    householdQuestion: z
+      .string()
+      .trim()
+      .max(300)
+      .optional()
+      .nullable()
+      .transform((v) => (v ? v : null)),
+  })
+  .superRefine((v, ctx) => {
+    if (new Set(v.members.map((m) => m.userId)).size !== v.members.length) {
+      ctx.addIssue({ code: "custom", path: ["members"], message: "Each group member must be a different person." });
+    }
+    if (new Set(v.members.map((m) => m.periodId)).size !== v.members.length) {
+      ctx.addIssue({ code: "custom", path: ["members"], message: "Each group member needs a different place." });
+    }
+  });

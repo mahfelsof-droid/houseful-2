@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { listHostApplications, type ApplicationSummary } from "@/server/services/applications";
 import { listHostedSpaces } from "@/server/services/host";
-import { Avatar, Card, EmptyState, LinkButton, PageHeader, SectionTitle } from "@/components/ui";
+import { Avatar, Badge, Card, EmptyState, LinkButton, PageHeader, SectionTitle } from "@/components/ui";
 import { FitPill } from "@/components/compatibility";
 import { StatusBadge } from "@/components/status";
 import { formatDate, formatTimestamp, cx } from "@/lib/format";
@@ -19,10 +19,17 @@ const GROUPS: { key: string; title: string; statuses: string[] }[] = [
 
 export default async function HostPage({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   const { sort } = await searchParams;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   const order = sort === "recent" ? "recent" : "fit";
-  const apps = listHostApplications(db, uid, order);
+  const rawApps = listHostApplications(db, uid, order);
+  const seenGroups = new Set<string>();
+  const apps = rawApps.filter((a) => {
+    if (!a.groupId) return true;
+    if (seenGroups.has(a.groupId)) return false;
+    seenGroups.add(a.groupId);
+    return true;
+  });
   const spaces = listHostedSpaces(db, uid);
 
   return (
@@ -124,11 +131,12 @@ export default async function HostPage({ searchParams }: { searchParams: Promise
 function ApplicantRow({ a }: { a: ApplicationSummary }) {
   return (
     <li>
-      <Link href={`/requests/${a.id}`} className="group flex items-center gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-line/70 hover:shadow-[var(--shadow-lift)]">
+      <Link href={a.groupId ? `/requests/group/${a.groupId}` : `/requests/${a.id}`} className="group flex items-center gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-line/70 hover:shadow-[var(--shadow-lift)]">
         <Avatar id={a.applicant.id} name={a.applicant.displayName} photoUrl={a.applicant.photoUrl} size={48} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold group-hover:underline">{a.applicant.displayName}</p>
+            {a.groupId && <Badge tone="clay">Group ({a.groupSize})</Badge>}
             <StatusBadge status={a.status} />
           </div>
           <p className="truncate text-sm text-ink-2">

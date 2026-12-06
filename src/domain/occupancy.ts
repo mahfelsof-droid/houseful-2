@@ -5,7 +5,7 @@
  * room is offered. Memberships say who occupies a room over which dates.
  * Free time for a place = its period minus overlapping occupied ranges.
  */
-import { addDays, rangesOverlap, rangeContains, containsDate, type DateRange } from "./dates";
+import { addDays, rangesOverlap, rangeContains, type DateRange } from "./dates";
 
 /** Subtract occupied ranges from a period, returning the free sub-ranges. */
 export function freeIntervals(period: DateRange, occupied: DateRange[]): DateRange[] {
@@ -45,8 +45,4 @@ export function stayFit(free: DateRange[], wanted: DateRange): FitKind {
 /** Is there a conflict between a proposed occupancy and existing ones? */
 export function conflictsWith(proposed: DateRange, existing: DateRange[]): boolean {
   return existing.some((e) => rangesOverlap(proposed, e));
-}
-
-export function occupiedOn(occupied: DateRange[], iso: string): boolean {
-  return occupied.some((o) => containsDate(o, iso));
 }

@@ -7,8 +7,10 @@ import {
   acceptApplication,
   declineApplication,
   withdrawApplication,
+  reopenApplication,
   startPaperwork,
   getPaperwork,
+  updateAgreementTerms,
   requestLandlordConsent,
   simulateLandlordResponse,
   attachSampleDocument,
@@ -18,10 +20,12 @@ import {
   listHostApplications,
 } from "@/server/services/applications";
 import { getConversation, listConversations, sendMessage } from "@/server/services/messaging";
-import { getPublicProfile, getOwnProfile, saveProfile } from "@/server/services/profiles";
+import { getPublicProfile, getOwnProfile, saveProfile, startUniversityVerification, confirmUniversityVerification, getPersonHistory } from "@/server/services/profiles";
 import { setBasketItem, placeDemoOrder, shopAccess, listOrders } from "@/server/services/shop";
-import { addPeriod, createSpace, upsertRoom } from "@/server/services/host";
+import { addPeriod, createSpace, upsertRoom, endMembership, getHostSpace } from "@/server/services/host";
 import { DomainError } from "@/server/services/errors";
+import { memberships } from "@/server/db/schema";
+import { and, eq } from "drizzle-orm";
 
 const TODAY = "2026-11-22";
 const SOFIA = "u_sofia";
@@ -54,12 +58,39 @@ describe("discovery", () => {
   it("filters by budget and date overlap and keeps compatibility separate", () => {
     const all = discoverSpaces(db, SOFIA, {}, TODAY);
     expect(all.cards.length).toBeGreaterThan(10);
+    expect(all.totalMatched).toBeGreaterThan(10);
     const cheap = discoverSpaces(db, SOFIA, { maxRent: 600 }, TODAY);
     expect(cheap.cards.every((c) => c.places.every((p) => p.rentChf <= 600))).toBe(true);
     const summer = discoverSpaces(db, SOFIA, { stay: { start: "2027-08-01", end: "2027-09-30" } }, TODAY);
     expect(summer.cards.every((c) => c.places.every((p) => p.fit !== "none"))).toBe(true);
     // A Space with a lower fit can still be eligible
     expect(all.cards.some((c) => c.household?.kind === "score")).toBe(true);
+  });
+
+  it("supports server-side SQL search, area/rule filters, and pagination with full map points", () => {
+    const paged1 = discoverSpaces(db, SOFIA, { page: 1, pageSize: 5 }, TODAY);
+    const paged2 = discoverSpaces(db, SOFIA, { page: 2, pageSize: 5 }, TODAY);
+    expect(paged1.cards).toHaveLength(5);
+    expect(paged2.cards).toHaveLength(5);
+    expect(paged1.cards[0].id).not.toBe(paged2.cards[0].id);
+    expect(paged1.totalPages).toBe(Math.ceil(paged1.totalMatched / 5));
+    expect(paged1.allMapPoints.length).toBeGreaterThanOrEqual(paged1.cards.length);
+    // Out-of-range page clamps to totalPages
+    const clamped = discoverSpaces(db, SOFIA, { page: 999, pageSize: 5 }, TODAY);
+    expect(clamped.page).toBe(clamped.totalPages);
+
+    // Multi-token SQL search + special LIKE characters safely escaped
+    const multi = discoverSpaces(db, SOFIA, { q: "Rosenberg Five" }, TODAY);
+    expect(multi.cards.some((c) => c.slug === "rosenberg-five")).toBe(true);
+    const wildcard = discoverSpaces(db, SOFIA, { q: "%_not_a_wildcard_%" }, TODAY);
+    expect(wildcard.cards).toHaveLength(0);
+
+    // Area and minRent filters
+    const byArea = discoverSpaces(db, SOFIA, { area: "Rosenberg", paginate: false }, TODAY);
+    expect(byArea.cards.length).toBeGreaterThan(0);
+    expect(byArea.cards.every((c) => c.area.toLowerCase() === "rosenberg")).toBe(true);
+    const minRentRes = discoverSpaces(db, SOFIA, { minRent: 700, paginate: false }, TODAY);
+    expect(minRentRes.cards.every((c) => c.places.every((p) => p.rentChf >= 700))).toBe(true);
   });
 
   it("shows the roster for the selected date", () => {
@@ -243,6 +274,72 @@ describe("host management", () => {
     addPeriod(db, SOFIA, { roomId, startDate: "2027-02-01", endDate: "2027-07-31", kind: "sublet" });
     expect(() => addPeriod(db, SOFIA, { roomId, startDate: "2027-06-01", endDate: null, kind: "permanent" })).toThrow(/overlapping/);
   });
+
+  it("ends a resident membership, removes them from household chat, and frees future room dates", () => {
+    const marcoMs = db
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.spaceId, "sp_rosenberg-five"), eq(memberships.userId, "u_marco")))
+      .get()!;
+    const leaMs = db
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.spaceId, "sp_rosenberg-five"), eq(memberships.userId, "u_lea")))
+      .get()!;
+    expect(() => endMembership(db, LEA, { membershipId: leaMs.id, endDate: TODAY }, TODAY)).toThrow(/main tenant/);
+    expect(listConversations(db, "u_marco").some((c) => c.id === "cv_house_rosenberg-five")).toBe(true);
+
+    endMembership(db, LEA, { membershipId: marcoMs.id, endDate: TODAY }, TODAY);
+    expect(listConversations(db, "u_marco").some((c) => c.id === "cv_house_rosenberg-five")).toBe(false);
+    expect(getHostSpace(db, LEA, "sp_rosenberg-five").rooms.some((r) => r.occupancy.some((o) => o.id === marcoMs.id))).toBe(false);
+  });
+
+  it("edits agreement terms during paperwork, resetting signatures and consent when rent/dates change", () => {
+    const id = request(SOFIA, GARDEN);
+    acceptApplication(db, LEA, id);
+    completePaperwork(id);
+    expect(getPaperwork(db, LEA, id).blockers).toHaveLength(0);
+
+    updateAgreementTerms(
+      db,
+      LEA,
+      {
+        applicationId: id,
+        rentChf: 690,
+        depositChf: 700,
+        startDate: "2027-02-01",
+        endDate: "2027-07-31",
+        noticeTerms: "Updated notice terms for spring.",
+        utilitiesIncluded: true,
+      },
+      TODAY,
+    );
+    const pw = getPaperwork(db, LEA, id);
+    expect(pw.agreement?.rentChf).toBe(690);
+    expect(pw.agreement?.subtenantSignedAt).toBeNull();
+    expect(pw.agreement?.mainTenantSignedAt).toBeNull();
+    expect(pw.consent?.status).toBe("not_requested");
+    expect(pw.blockers.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("reopens a declined request to conversation and guards against conflicts or duplicate active requests", () => {
+    const id = request(SOFIA, GARDEN);
+    declineApplication(db, LEA, id, "Full right now");
+    const conv = getApplication(db, SOFIA, id).conversationId;
+    expect(() => sendMessage(db, SOFIA, { conversationId: conv, body: "Are you sure?" })).toThrow(/read-only/);
+
+    reopenApplication(db, LEA, id, "Place opened again", TODAY);
+    expect(getApplication(db, LEA, id).app.status).toBe("conversation");
+    expect(() => sendMessage(db, SOFIA, { conversationId: conv, body: "Yes, still interested!" })).not.toThrow();
+
+    // Declined request cannot be reopened once the room is confirmed for another applicant
+    const lucaId = createApplication(db, "u_luca", { periodId: GARDEN, startDate: "2027-02-01", endDate: "2027-07-31", intro: "Luca also interested in the garden room." }, TODAY);
+    declineApplication(db, LEA, lucaId);
+    acceptApplication(db, LEA, id);
+    completePaperwork(id);
+    confirmMoveIn(db, LEA, id);
+    expect(() => reopenApplication(db, LEA, lucaId, null, TODAY)).toThrow(/no longer fully available/);
+  });
 });
 
 describe("profile and arrival shop", () => {
@@ -285,5 +382,35 @@ describe("profile and arrival shop", () => {
     expect(orders).toHaveLength(1);
     expect(orders[0].totalChf).toBe(65 + 160);
     expect(orders[0].deliveryNote).toMatch(/nothing charged/);
+  });
+
+  it("verifies a student via demo university email code without leaking private email publicly", () => {
+    expect(getPublicProfile(db, SOFIA).verification.status).toBe("unverified");
+    expect(getPublicProfile(db, LEA).verification.status).toBe("verified");
+    expect(() => startUniversityVerification(db, SOFIA, { email: "sofia@gmail.com" })).toThrow(/recognised university/);
+
+    const started = startUniversityVerification(db, SOFIA, { email: "sofia.marin@student.unisg.ch" });
+    expect(started.institution).toMatch(/St\.Gallen/);
+    expect(getOwnProfile(db, SOFIA).pendingDemoCode).toBe(started.demoCode);
+    expect(() => confirmUniversityVerification(db, SOFIA, { code: "000000" })).toThrow(/does not match/);
+
+    confirmUniversityVerification(db, SOFIA, { code: started.demoCode });
+    const pub = getPublicProfile(db, SOFIA) as unknown as Record<string, unknown>;
+    expect(getPublicProfile(db, SOFIA).verification.status).toBe("verified");
+    expect(pub.verificationEmail).toBeUndefined();
+    expect(pub.pendingDemoCode).toBeUndefined();
+  });
+
+  it("computes household and flatmate history including ended memberships", () => {
+    const marcoMs = db
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.spaceId, "sp_rosenberg-five"), eq(memberships.userId, "u_marco")))
+      .get()!;
+    endMembership(db, LEA, { membershipId: marcoMs.id, endDate: TODAY }, TODAY);
+
+    const hist = getPersonHistory(db, "u_marco", "2026-12-01");
+    expect(hist.stays.some((s) => s.slug === "rosenberg-five" && s.phase === "past")).toBe(true);
+    expect(hist.flatmates.some((f) => f.profile.id === LEA)).toBe(true);
   });
 });

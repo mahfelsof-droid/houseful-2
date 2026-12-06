@@ -30,7 +30,8 @@ export type Actor = "applicant" | "host" | "system";
 export const ACTIVE_STATUSES: readonly ApplicationStatus[] = ["submitted", "conversation", "accepted", "paperwork"];
 /** Statuses that hold a room for the requested dates (prevent double-accepting). */
 export const HOLDING_STATUSES: readonly ApplicationStatus[] = ["accepted", "paperwork", "confirmed"];
-export const TERMINAL_STATUSES: readonly ApplicationStatus[] = ["confirmed", "declined", "withdrawn"];
+export const CLOSED_STATUSES: readonly ApplicationStatus[] = ["declined", "withdrawn"];
+export const TERMINAL_STATUSES: readonly ApplicationStatus[] = ["confirmed", "withdrawn"];
 
 interface Transition {
   from: ApplicationStatus;
@@ -46,6 +47,7 @@ const TRANSITIONS: Transition[] = [
   { from: "conversation", to: "accepted", by: ["host"] },
   { from: "conversation", to: "declined", by: ["host"] },
   { from: "conversation", to: "withdrawn", by: ["applicant"] },
+  { from: "declined", to: "conversation", by: ["host"] },
   { from: "accepted", to: "paperwork", by: ["host", "applicant", "system"] },
   { from: "accepted", to: "withdrawn", by: ["applicant"] },
   { from: "paperwork", to: "confirmed", by: ["host"] },
@@ -77,6 +79,10 @@ export function assertTransition(from: ApplicationStatus, to: ApplicationStatus,
 
 export function isActive(status: ApplicationStatus): boolean {
   return ACTIVE_STATUSES.includes(status);
+}
+
+export function isClosed(status: ApplicationStatus): boolean {
+  return CLOSED_STATUSES.includes(status);
 }
 
 export const STATUS_LABEL: Record<ApplicationStatus, string> = {

@@ -1,5 +1,5 @@
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { discoverSpaces } from "@/server/services/spaces";
 import { SpaceCard } from "@/components/space-card";
 import { EmptyState, LinkButton, PageHeader } from "@/components/ui";
@@ -8,8 +8,8 @@ import { Heart } from "lucide-react";
 export const metadata = { title: "Saved" };
 
 export default async function SavedPage() {
-  const uid = await requireUserId();
-  const { cards } = discoverSpaces(getDb(), uid, { savedOnly: true });
+  const uid = await requirePageUserId();
+  const { cards } = discoverSpaces(getDb(), uid, { savedOnly: true, paginate: false });
   return (
     <div>
       <PageHeader eyebrow="Shortlist" title="Saved Spaces">

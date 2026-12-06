@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { listMyApplications, listHostApplications } from "@/server/services/applications";
-import { EmptyState, LinkButton, PageHeader, Notice } from "@/components/ui";
+import { Badge, EmptyState, LinkButton, PageHeader, Notice } from "@/components/ui";
 import { StatusBadge, StatusSteps } from "@/components/status";
 import { formatDate, money } from "@/lib/format";
 import { Inbox, ArrowRight } from "lucide-react";
@@ -10,7 +10,7 @@ import { Inbox, ArrowRight } from "lucide-react";
 export const metadata = { title: "Requests" };
 
 export default async function RequestsPage() {
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   const mine = listMyApplications(db, uid);
   const incoming = listHostApplications(db, uid);
@@ -35,7 +35,7 @@ export default async function RequestsPage() {
         <ul className="space-y-4">
           {mine.map((a) => (
             <li key={a.id}>
-              <Link href={`/requests/${a.id}`} className="group flex flex-col gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-line/70 transition-shadow hover:shadow-[var(--shadow-lift)] sm:flex-row sm:items-center sm:p-5">
+              <Link href={a.groupId ? `/requests/group/${a.groupId}` : `/requests/${a.id}`} className="group flex flex-col gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-line/70 transition-shadow hover:shadow-[var(--shadow-lift)] sm:flex-row sm:items-center sm:p-5">
                 {a.spacePhoto && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={a.spacePhoto} alt="" className="aspect-[3/2] w-full rounded-xl object-cover sm:w-36" />
@@ -43,6 +43,7 @@ export default async function RequestsPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="display text-xl font-medium group-hover:underline">{a.spaceName}</p>
+                    {a.groupId && <Badge tone="clay">Group ({a.groupSize})</Badge>}
                     <StatusBadge status={a.status} />
                   </div>
                   <p className="text-sm text-ink-2">

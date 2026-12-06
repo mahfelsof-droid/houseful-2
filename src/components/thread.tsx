@@ -6,15 +6,16 @@ import type { getConversation } from "@/server/services/messaging";
 type Conv = ReturnType<typeof getConversation>;
 
 export function Thread({ conv, viewerId, readOnly, compact }: { conv: Conv; viewerId: string; readOnly?: string | null; compact?: boolean }) {
-  let dividerShown = false;
+  const firstUnreadId = conv.lastReadBefore
+    ? conv.messages.find((m) => m.senderId !== viewerId && m.createdAt > conv.lastReadBefore!)?.id ?? null
+    : null;
   return (
     <div className="flex min-h-0 flex-col">
       <ol aria-label="Messages" tabIndex={0} className={cx("flex flex-col gap-3 overflow-y-auto px-1 py-2", compact ? "max-h-[420px]" : "max-h-[60dvh] min-h-[300px]")} id="thread">
         {conv.messages.length === 0 && <li className="py-10 text-center text-sm text-ink-3">No messages yet. Say hello!</li>}
         {conv.messages.map((m) => {
           const mine = m.senderId === viewerId;
-          const isNew = !mine && conv.lastReadBefore && m.createdAt > conv.lastReadBefore && !dividerShown;
-          if (isNew) dividerShown = true;
+          const isNew = m.id === firstUnreadId;
           return (
             <li key={m.id} className="contents">
               {isNew && (

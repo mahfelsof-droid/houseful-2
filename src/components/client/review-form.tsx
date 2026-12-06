@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Star } from "lucide-react";
 import { ActionForm, SubmitButton } from "./action-form";
+import { Field, Textarea } from "@/components/ui";
 import type { ActionState } from "@/app/actions";
 import { cx } from "@/lib/format";
 
@@ -87,12 +88,9 @@ export function ReviewForm({
           </div>
         </fieldset>
       )}
-      <div>
-        <label htmlFor={`review-body-${kind}`} className="field-label">
-          Your review of {subjectName}
-        </label>
-        <textarea id={`review-body-${kind}`} name="body" rows={4} minLength={20} maxLength={800} required defaultValue={initial?.body} className="field resize-y" placeholder={kind === "person" ? "What was it like living together?" : "What's it like living here?"} />
-      </div>
+      <Field id={`review-body-${kind}`} label={`Your review of ${subjectName}`}>
+        <Textarea id={`review-body-${kind}`} name="body" rows={4} minLength={20} maxLength={800} required defaultValue={initial?.body} className="resize-y" placeholder={kind === "person" ? "What was it like living together?" : "What's it like living here?"} />
+      </Field>
       <SubmitButton>{initial ? "Update review" : "Publish review"}</SubmitButton>
     </ActionForm>
   );

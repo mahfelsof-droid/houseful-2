@@ -6,9 +6,10 @@ import { getDb } from "@/server/db/client";
 import { AuthError, requireUserId, setSessionUser, clearSession } from "@/server/auth";
 import { DomainError } from "@/server/services/errors";
 import { TransitionError } from "@/domain/applications";
-import { createDemoStudent, saveProfile } from "@/server/services/profiles";
+import { createDemoStudent, saveProfile, startUniversityVerification, confirmUniversityVerification } from "@/server/services/profiles";
 import { toggleSaved } from "@/server/services/spaces";
 import * as apps from "@/server/services/applications";
+import * as groupApps from "@/server/services/group-applications";
 import { sendMessage } from "@/server/services/messaging";
 import * as host from "@/server/services/host";
 import * as shop from "@/server/services/shop";
@@ -82,6 +83,20 @@ export async function saveProfileAction(input: ProfileInput, next: string | null
   return r.ok ? { ...r, message: "Profile saved." } : r;
 }
 
+export async function startVerificationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let msg = "Verification code ready (demo).";
+  const r = await run((uid) => {
+    const res = startUniversityVerification(getDb(), uid, { email: str(fd, "email") });
+    msg = `Demo code ready for ${res.institution} — enter ${res.demoCode} below.`;
+  }, ["/profile", "/people"]);
+  return r.ok ? { ...r, message: msg } : r;
+}
+
+export async function confirmVerificationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const r = await run((uid) => confirmUniversityVerification(getDb(), uid, { code: str(fd, "code") }), ["/profile", "/people", "/requests", "/host"]);
+  return r.ok ? { ...r, message: "University verified (demo)." } : r;
+}
+
 // ── Discovery ─────────────────────────────────────────────────────────────
 
 export async function toggleSaveAction(spaceId: string): Promise<ActionState> {
@@ -118,6 +133,9 @@ export async function declineAction(appId: string, _prev: ActionState, fd: FormD
 export async function withdrawAction(appId: string) {
   return run((uid) => apps.withdrawApplication(getDb(), uid, appId));
 }
+export async function reopenApplicationAction(appId: string, _prev: ActionState, fd: FormData) {
+  return run((uid) => apps.reopenApplication(getDb(), uid, appId, optStr(fd, "note")));
+}
 export async function startPaperworkAction(appId: string) {
   const r = await run((uid) => apps.startPaperwork(getDb(), uid, appId));
   if (r.ok) redirect(`/requests/${appId}/paperwork`);
@@ -128,6 +146,41 @@ export async function proposeViewingAction(appId: string, _prev: ActionState, fd
 }
 export async function respondViewingAction(viewingId: string, response: "confirmed" | "cancelled") {
   return run((uid) => apps.respondViewing(getDb(), uid, viewingId, response));
+}
+
+// ── Group Requests ────────────────────────────────────────────────────────
+
+export async function createGroupRequestAction(input: unknown): Promise<ActionState> {
+  let id = "";
+  const r = await run((uid) => {
+    id = groupApps.createGroupApplication(getDb(), uid, input);
+  });
+  if (r.ok) redirect(`/requests/group/${id}?sent=1`);
+  return r;
+}
+
+export async function acceptGroupAction(groupId: string, _prev: ActionState, fd: FormData) {
+  return run((uid) => groupApps.acceptGroupApplication(getDb(), uid, groupId, optStr(fd, "note")));
+}
+
+export async function declineGroupAction(groupId: string, _prev: ActionState, fd: FormData) {
+  return run((uid) => groupApps.declineGroupApplication(getDb(), uid, groupId, optStr(fd, "note")));
+}
+
+export async function reopenGroupAction(groupId: string, _prev: ActionState, fd: FormData) {
+  return run((uid) => groupApps.reopenGroupApplication(getDb(), uid, groupId, optStr(fd, "note")));
+}
+
+export async function withdrawGroupAction(groupId: string) {
+  return run((uid) => groupApps.withdrawGroupApplication(getDb(), uid, groupId));
+}
+
+export async function startGroupPaperworkAction(groupId: string) {
+  return run((uid) => groupApps.startGroupPaperwork(getDb(), uid, groupId));
+}
+
+export async function confirmGroupMoveInAction(groupId: string) {
+  return run((uid) => groupApps.confirmGroupMoveIn(getDb(), uid, groupId), ["/", "/requests", "/host", "/messages"]);
 }
 
 // ── Paperwork (simulated) ─────────────────────────────────────────────────
@@ -149,6 +202,20 @@ export async function confirmMoveInAction(appId: string) {
 }
 export async function toggleTaskAction(taskId: string) {
   return run((uid) => apps.toggleMoveInTask(getDb(), uid, taskId));
+}
+export async function updateAgreementTermsAction(appId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const r = await run((uid) =>
+    apps.updateAgreementTerms(getDb(), uid, {
+      applicationId: appId,
+      rentChf: str(fd, "rentChf"),
+      depositChf: str(fd, "depositChf"),
+      startDate: str(fd, "startDate"),
+      endDate: optStr(fd, "endDate"),
+      noticeTerms: str(fd, "noticeTerms"),
+      utilitiesIncluded: fd.get("utilitiesIncluded") === "on",
+    }),
+  );
+  return r.ok ? { ...r, message: "Agreement terms updated." } : r;
 }
 
 // ── Messaging ─────────────────────────────────────────────────────────────
@@ -203,6 +270,14 @@ export async function addPeriodAction(_prev: ActionState, fd: FormData): Promise
 
 export async function closePeriodAction(periodId: string) {
   return run((uid) => host.closePeriod(getDb(), uid, periodId));
+}
+
+export async function endMembershipAction(membershipId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const r = await run(
+    (uid) => host.endMembership(getDb(), uid, { membershipId, endDate: optStr(fd, "endDate") }),
+    ["/", "/host", "/messages", "/people"],
+  );
+  return r.ok ? { ...r, message: "Membership ended." } : r;
 }
 
 // ── Arrival shop (demo) ───────────────────────────────────────────────────

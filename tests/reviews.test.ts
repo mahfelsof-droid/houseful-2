@@ -3,6 +3,9 @@ import { openDb, type DB } from "@/server/db/client";
 import { seed } from "@/server/seed/seed";
 import { upsertPersonReview, upsertSpaceReview, personReviews, spaceReviews, sharedHome, canReviewSpace } from "@/server/services/reviews";
 import { createApplication, acceptApplication, startPaperwork, requestLandlordConsent, simulateLandlordResponse, getPaperwork, attachSampleDocument, signAgreement, confirmMoveIn } from "@/server/services/applications";
+import { endMembership } from "@/server/services/host";
+import { memberships } from "@/server/db/schema";
+import { eq, and } from "drizzle-orm";
 import { SOURCED_LISTINGS } from "@data/sourced-listings";
 import { SPACES } from "@data/spaces";
 
@@ -44,6 +47,17 @@ describe("review eligibility", () => {
     expect(sharedHome(db, "u_sofia", "u_marco", TODAY)).toBeNull();
     expect(canReviewSpace(db, "u_sofia", "sp_rosenberg-five", "2027-03-01")).toBe(true);
     expect(sharedHome(db, "u_sofia", "u_marco", "2027-03-01")).toBe("sp_rosenberg-five");
+  });
+
+  it("still allows reviews after a started membership is ended by the host", () => {
+    const marco = db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.spaceId, "sp_rosenberg-five"), eq(memberships.userId, "u_marco")))
+      .get()!;
+    endMembership(db, "u_lea", { membershipId: marco.id, endDate: TODAY }, TODAY);
+    expect(sharedHome(db, "u_marco", "u_lea", "2026-12-01")).toBe("sp_rosenberg-five");
+    expect(canReviewSpace(db, "u_marco", "sp_rosenberg-five", "2026-12-01")).toBe(true);
   });
 });
 

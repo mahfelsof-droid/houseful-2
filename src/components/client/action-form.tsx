@@ -3,9 +3,8 @@
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/app/actions";
-import { buttonClass } from "@/components/ui";
+import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui";
 import { cx } from "@/lib/format";
-import { Loader2 } from "lucide-react";
 import { toast } from "./toaster";
 
 type FormAction = (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -19,18 +18,17 @@ export function SubmitButton({
   disabled,
 }: {
   children: ReactNode;
-  variant?: "primary" | "secondary" | "ghost" | "clay" | "danger";
-  size?: "sm" | "md" | "lg";
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   className?: string;
   pendingLabel?: string;
   disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" disabled={pending || disabled} aria-busy={pending} className={buttonClass(variant, size, className)}>
-      {pending && <Loader2 aria-hidden className="size-4 animate-spin" />}
+    <Button type="submit" variant={variant} size={size} disabled={disabled} loading={pending} className={className}>
       {pending && pendingLabel ? pendingLabel : children}
-    </button>
+    </Button>
   );
 }
 

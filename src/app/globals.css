@@ -105,6 +105,14 @@
   .field[aria-invalid="true"] {
     border-color: var(--color-danger);
   }
+  .field[aria-invalid="true"]:focus-visible {
+    box-shadow: 0 0 0 3px var(--color-danger-50);
+  }
+  .field:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background: var(--color-paper);
+  }
   .hint {
     font-size: 0.8125rem;
     color: var(--color-ink-3);

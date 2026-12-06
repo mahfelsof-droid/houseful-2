@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { getPaperwork } from "@/server/services/applications";
 import { DomainError } from "@/server/services/errors";
 import {
@@ -12,10 +12,11 @@ import {
   confirmMoveInAction,
   toggleTaskAction,
   startPaperworkAction,
+  updateAgreementTermsAction,
 } from "@/app/actions";
 import { ActionButton, ActionForm, SubmitButton } from "@/components/client/action-form";
 import { StatusBadge } from "@/components/status";
-import { Badge, Card, DemoTag, Dl, LinkButton, Notice, SectionTitle } from "@/components/ui";
+import { Badge, Button, Card, DemoTag, Dl, Field, Input, LinkButton, Notice, SectionTitle, Textarea } from "@/components/ui";
 import { formatDate, formatTimestamp, money, cx } from "@/lib/format";
 import { ArrowLeft, Check, Circle, FileText, PenLine, ShieldCheck, Home, PackageOpen, Square, SquareCheck } from "lucide-react";
 
@@ -23,7 +24,7 @@ export const metadata = { title: "Paperwork" };
 
 export default async function PaperworkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   let pw;
   try {
     pw = getPaperwork(getDb(), uid, id);
@@ -33,8 +34,8 @@ export default async function PaperworkPage({ params }: { params: Promise<{ id: 
   }
   const { role, app, space } = pw;
   const back = (
-    <Link href={`/requests/${id}`} className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
-      <ArrowLeft aria-hidden className="size-4" /> Request
+    <Link href={app.groupId ? `/requests/group/${app.groupId}` : `/requests/${id}`} className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
+      <ArrowLeft aria-hidden className="size-4" /> {app.groupId ? "Group request" : "Request"}
     </Link>
   );
 
@@ -114,6 +115,38 @@ export default async function PaperworkPage({ params }: { params: Promise<{ id: 
             />
           </div>
           <p className="mt-4 text-xs text-ink-3">The consent request would share these terms with the landlord: names, rent, dates and return date.</p>
+          {isHost && !confirmed && (
+            <details className="mt-4 rounded-xl border border-line bg-paper p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-pine">Edit agreement terms</summary>
+              <p className="mt-2 text-xs text-ink-2">
+                Changing terms clears any existing signatures. Changing rent or dates also resets landlord consent so the landlord reviews the updated terms.
+              </p>
+              <ActionForm action={updateAgreementTermsAction.bind(null, id)} className="mt-4 space-y-4" showSuccess successToast="Agreement terms updated">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field id="ag-rent" label="Monthly rent (CHF)" labelClassName="text-xs font-semibold text-ink-2">
+                    <Input id="ag-rent" name="rentChf" type="number" required min={100} max={5000} defaultValue={ag.rentChf} />
+                  </Field>
+                  <Field id="ag-deposit" label="Deposit (CHF)" labelClassName="text-xs font-semibold text-ink-2">
+                    <Input id="ag-deposit" name="depositChf" type="number" required min={0} max={15000} defaultValue={ag.depositChf} />
+                  </Field>
+                  <Field id="ag-start" label="Start date" labelClassName="text-xs font-semibold text-ink-2">
+                    <Input id="ag-start" name="startDate" type="date" required defaultValue={ag.startDate} />
+                  </Field>
+                  <Field id="ag-end" label="End date (optional)" labelClassName="text-xs font-semibold text-ink-2">
+                    <Input id="ag-end" name="endDate" type="date" defaultValue={ag.endDate ?? ""} />
+                  </Field>
+                </div>
+                <label className="inline-flex items-center gap-2 text-sm font-medium text-ink">
+                  <input type="checkbox" name="utilitiesIncluded" defaultChecked={ag.utilitiesIncluded} className="accent-pine" />
+                  Utilities included in monthly rent
+                </label>
+                <Field id="ag-notice" label="Notice & termination wording" labelClassName="text-xs font-semibold text-ink-2">
+                  <Textarea id="ag-notice" name="noticeTerms" rows={2} required minLength={5} maxLength={400} defaultValue={ag.noticeTerms} />
+                </Field>
+                <SubmitButton size="sm">Save updated terms</SubmitButton>
+              </ActionForm>
+            </details>
+          )}
         </Card>
 
         <Card>
@@ -214,14 +247,21 @@ export default async function PaperworkPage({ params }: { params: Promise<{ id: 
                 <p className="mb-4 text-sm text-pine">Everything is in place. The main tenant can confirm the move-in.</p>
               )}
               {isHost ? (
-                blockers.length === 0 ? (
+                app.groupId ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-ink-2">Group requests confirm all member rooms together once every member completes paperwork.</p>
+                    <LinkButton href={`/requests/group/${app.groupId}`} variant="secondary">
+                      Go to group confirmation
+                    </LinkButton>
+                  </div>
+                ) : blockers.length === 0 ? (
                   <ActionButton action={confirmMoveInAction.bind(null, id)} size="lg" successToast="Move-in confirmed — welcome to the household!">
                     Confirm move-in & membership
                   </ActionButton>
                 ) : (
-                  <button type="button" disabled aria-disabled className="h-12 cursor-not-allowed rounded-full bg-paper-2 px-6 text-[15px] font-semibold text-ink-3">
+                  <Button type="button" disabled aria-disabled size="lg" variant="secondary" className="cursor-not-allowed bg-paper-2 text-ink-3 ring-0">
                     Confirm move-in — complete the steps above first
-                  </button>
+                  </Button>
                 )
               ) : (
                 <p className="text-sm text-ink-3">Only the main tenant confirms membership. Confirming checks again that nobody else occupies the room for these dates.</p>
@@ -285,7 +325,7 @@ function SignatureBlock({ title, name, signedAt, signedName, canSign, appId }: {
             Type your full name to sign: <span className="text-ink">{name}</span>
           </label>
           <div className="flex gap-2">
-            <input id={`sig-${title}`} name="typedName" className="field" autoComplete="off" />
+            <Input id={`sig-${title}`} name="typedName" autoComplete="off" />
             <SubmitButton>
               <PenLine aria-hidden className="size-4" /> Sign
             </SubmitButton>

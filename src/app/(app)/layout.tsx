@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { getViewer } from "@/server/auth";
+import { requirePageViewer } from "@/server/auth";
 import { users, profiles, spaces, applications } from "@/server/db/schema";
 import { unreadTotal } from "@/server/services/messaging";
 import { basketCount } from "@/server/services/shop";
@@ -40,9 +39,7 @@ function personaOptions(): PersonaOption[] {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const viewer = await getViewer();
-  if (!viewer) redirect("/welcome");
-  if (!viewer.profile.onboardedAt) redirect("/onboarding");
+  const viewer = await requirePageViewer();
   const db = getDb();
   const isHost = !!db.select({ id: spaces.id }).from(spaces).where(eq(spaces.hostUserId, viewer.id)).get();
   const unread = unreadTotal(db, viewer.id);

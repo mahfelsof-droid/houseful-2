@@ -49,21 +49,3 @@ export const FURNISHED: Record<string, string> = {
   unfurnished: "Unfurnished",
   unknown: "Furnishing not stated",
 };
-
-const AVATAR_COLORS = [
-  ["#1F4D3A", "#E9F1EC"],
-  ["#A3401F", "#FBEDE6"],
-  ["#8A5A00", "#FDF3DC"],
-  ["#2F4E6E", "#E3ECF5"],
-  ["#6B3F69", "#F3E8F2"],
-  ["#3F6E50", "#E5F1E8"],
-  ["#7A3B2E", "#F7E6E1"],
-  ["#30515A", "#E1EEF0"],
-];
-
-export function avatarColors(id: string): { fg: string; bg: string } {
-  let h = 7;
-  for (const c of id) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
-  const [fg, bg] = AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
-  return { fg, bg };
-}

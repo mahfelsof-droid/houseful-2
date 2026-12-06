@@ -1,11 +1,13 @@
 import { and, eq, inArray, asc, desc, gt, isNull, or, ne, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { newId, nowIso } from "../db/client";
-import { conversations, conversationParticipants, messages, spaces, applications, rooms } from "../db/schema";
+import { conversations, conversationParticipants, messages, spaces, applications, applicationGroups, rooms } from "../db/schema";
 import { messageSchema } from "../validation";
 import { getPublicProfiles, type PublicProfile } from "./profiles";
 import { forbidden, invalid, notFound } from "./errors";
 import { onHostMessage } from "./applications";
+import { onHostGroupMessage } from "./group-applications";
+import { isClosed, type ApplicationStatus } from "@/domain/applications";
 
 export interface ConversationSummary {
   id: string;
@@ -15,6 +17,7 @@ export interface ConversationSummary {
   spaceSlug: string;
   spacePhoto: string | null;
   applicationId: string | null;
+  groupId: string | null;
   applicationStatus: string | null;
   lastMessage: { body: string; createdAt: string; senderName: string | null; kind: string } | null;
   unread: number;
@@ -39,6 +42,8 @@ export function listConversations(db: DB, viewerId: string): ConversationSummary
   const spaceRows = db.select().from(spaces).where(inArray(spaces.id, [...new Set(convs.map((c) => c.spaceId))])).all();
   const appIds = convs.map((c) => c.applicationId).filter(Boolean) as string[];
   const appRows = appIds.length ? db.select().from(applications).where(inArray(applications.id, appIds)).all() : [];
+  const groupIds = convs.map((c) => c.groupId).filter(Boolean) as string[];
+  const groupRows = groupIds.length ? db.select().from(applicationGroups).where(inArray(applicationGroups.id, groupIds)).all() : [];
   const roomRows = appRows.length ? db.select().from(rooms).where(inArray(rooms.id, appRows.map((a) => a.roomId))).all() : [];
   const allParts = db.select().from(conversationParticipants).where(inArray(conversationParticipants.conversationId, ids)).all();
   const profs = getPublicProfiles(db, [...new Set(allParts.map((p) => p.userId))]);
@@ -60,16 +65,18 @@ export function listConversations(db: DB, viewerId: string): ConversationSummary
       .get()!.n;
     const others = allParts.filter((p) => p.conversationId === c.id && p.userId !== viewerId).map((p) => profs.get(p.userId)!).filter(Boolean);
     const app = appRows.find((a) => a.id === c.applicationId);
+    const grp = groupRows.find((g) => g.id === c.groupId);
     const room = app ? roomRows.find((r) => r.id === app.roomId) : undefined;
     return {
       id: c.id,
       kind: c.kind,
-      title: c.kind === "household" ? `${s.name} · household` : others.map((o) => o.firstName).join(", ") || s.name,
-      subtitle: c.kind === "household" ? "Private to current residents" : `${s.name}${room ? ` · ${room.name}` : ""}`,
+      title: c.kind === "household" ? `${s.name} · household` : grp ? `Group: ${others.map((o) => o.firstName).join(", ") || s.name}` : others.map((o) => o.firstName).join(", ") || s.name,
+      subtitle: c.kind === "household" ? "Private to current residents" : grp ? `${s.name} · group request` : `${s.name}${room ? ` · ${room.name}` : ""}`,
       spaceSlug: s.slug,
       spacePhoto: s.photos[0]?.src ?? null,
       applicationId: c.applicationId,
-      applicationStatus: app?.status ?? null,
+      groupId: c.groupId ?? null,
+      applicationStatus: grp?.status ?? app?.status ?? null,
       lastMessage: last
         ? { body: last.body, createdAt: last.createdAt, senderName: last.senderId ? profs.get(last.senderId)?.firstName ?? null : null, kind: last.kind }
         : null,
@@ -93,6 +100,7 @@ export function getConversation(db: DB, viewerId: string, conversationId: string
   const profs = getPublicProfiles(db, [...new Set([...parts.map((p) => p.userId), ...(msgs.map((m) => m.senderId).filter(Boolean) as string[])])]);
   const space = db.select().from(spaces).where(eq(spaces.id, c.spaceId)).get()!;
   const app = c.applicationId ? db.select().from(applications).where(eq(applications.id, c.applicationId)).get() ?? null : null;
+  const group = c.groupId ? db.select().from(applicationGroups).where(eq(applicationGroups.id, c.groupId)).get() ?? null : null;
   const room = app ? db.select().from(rooms).where(eq(rooms.id, app.roomId)).get() ?? null : null;
   const lastReadBefore = me.lastReadAt;
   if (markRead) {
@@ -105,6 +113,7 @@ export function getConversation(db: DB, viewerId: string, conversationId: string
     conversation: c,
     space,
     application: app,
+    group,
     room,
     messages: msgs.map((m) => ({ ...m, sender: m.senderId ? profs.get(m.senderId) ?? null : null })),
     participants: parts.map((p) => profs.get(p.userId)!).filter(Boolean),
@@ -120,9 +129,12 @@ export function sendMessage(db: DB, viewerId: string, input: unknown) {
     const c = tx.select().from(conversations).where(eq(conversations.id, conversationId)).get();
     if (!c) throw notFound("That conversation");
     assertParticipant(tx as unknown as DB, viewerId, conversationId);
-    if (c.applicationId) {
+    if (c.groupId) {
+      const grp = tx.select({ status: applicationGroups.status }).from(applicationGroups).where(eq(applicationGroups.id, c.groupId)).get();
+      if (grp && isClosed(grp.status as ApplicationStatus)) throw invalid("This group request is closed, so the conversation is read-only.");
+    } else if (c.applicationId) {
       const app = tx.select({ status: applications.status }).from(applications).where(eq(applications.id, c.applicationId)).get();
-      if (app && (app.status === "declined" || app.status === "withdrawn")) throw invalid("This request is closed, so the conversation is read-only.");
+      if (app && isClosed(app.status as ApplicationStatus)) throw invalid("This request is closed, so the conversation is read-only.");
     }
     const id = newId("msg");
     const now = nowIso();
@@ -131,7 +143,8 @@ export function sendMessage(db: DB, viewerId: string, input: unknown) {
       .set({ lastReadAt: now })
       .where(and(eq(conversationParticipants.conversationId, conversationId), eq(conversationParticipants.userId, viewerId)))
       .run();
-    if (c.applicationId) onHostMessage(tx, c.applicationId, viewerId);
+    if (c.groupId) onHostGroupMessage(tx, c.groupId, viewerId);
+    else if (c.applicationId) onHostMessage(tx, c.applicationId, viewerId);
     return id;
   });
 }

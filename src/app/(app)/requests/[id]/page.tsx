@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/server/db/client";
-import { requireUserId } from "@/server/auth";
+import { requirePageUserId } from "@/server/auth";
 import { getApplication } from "@/server/services/applications";
 import { getConversation } from "@/server/services/messaging";
 import { DomainError } from "@/server/services/errors";
-import { acceptAction, declineAction, withdrawAction, startPaperworkAction, proposeViewingAction, respondViewingAction } from "@/app/actions";
+import { acceptAction, declineAction, withdrawAction, reopenApplicationAction, startPaperworkAction, proposeViewingAction, respondViewingAction } from "@/app/actions";
 import { ActionForm, ActionButton, SubmitButton } from "@/components/client/action-form";
 import { HouseholdExplanation, AnswerComparison } from "@/components/compatibility";
 import { StatusBadge, StatusSteps } from "@/components/status";
 import { Thread } from "@/components/thread";
-import { Avatar, Badge, Card, Dl, LinkButton, Notice, SectionTitle } from "@/components/ui";
+import { Avatar, Badge, Card, Field, Input, LinkButton, Notice, SectionTitle, Select, VerificationBadge } from "@/components/ui";
 import { formatDate, formatTimestamp, money, STUDENT_STATUS, STUDY_LEVEL } from "@/lib/format";
-import { STATUS_LABEL, isActive } from "@/domain/applications";
+import { STATUS_LABEL, allowedTransitions, isActive, isClosed } from "@/domain/applications";
 import { ArrowLeft, Video, MapPin, FileSignature, PackageOpen } from "lucide-react";
 
 export const metadata = { title: "Request" };
@@ -20,7 +20,7 @@ export const metadata = { title: "Request" };
 export default async function RequestDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ sent?: string }> }) {
   const { id } = await params;
   const { sent } = await searchParams;
-  const uid = await requireUserId();
+  const uid = await requirePageUserId();
   const db = getDb();
   let v;
   try {
@@ -42,7 +42,7 @@ export default async function RequestDetail({ params, searchParams }: { params: 
   const { app, role, space, room, applicant, host, household } = v;
   const conv = getConversation(db, uid, v.conversationId);
   const other = role === "host" ? applicant : host;
-  const closed = app.status === "declined" || app.status === "withdrawn";
+  const closed = isClosed(app.status);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -53,6 +53,14 @@ export default async function RequestDetail({ params, searchParams }: { params: 
       {sent && (
         <Notice className="mb-5" title="Request sent">
           {host.firstName} can see it in their Host inbox (in-app only — no e-mail is sent). {host.isFictional && "Use the Dev persona switcher to reply as them."}
+        </Notice>
+      )}
+      {app.groupId && (
+        <Notice tone="info" className="mb-5" title="Part of a group request">
+          Decisions, withdrawals, and the shared conversation are coordinated together.{" "}
+          <Link href={`/requests/group/${app.groupId}`} className="font-semibold underline underline-offset-2">
+            Open group request
+          </Link>
         </Notice>
       )}
 
@@ -110,6 +118,9 @@ export default async function RequestDetail({ params, searchParams }: { params: 
                   {other.subject} · {STUDY_LEVEL[other.studyLevel]}
                 </p>
                 <p className="text-xs text-ink-3">{STUDENT_STATUS[other.studentStatus]}</p>
+                <div className="mt-1">
+                  <VerificationBadge verification={other.verification} compact />
+                </div>
               </div>
             </div>
             {role === "host" && (
@@ -164,6 +175,17 @@ export default async function RequestDetail({ params, searchParams }: { params: 
 
 function NextStep({ v }: { v: ReturnType<typeof getApplication> }) {
   const { app, role, host, applicant } = v;
+  if (app.groupId) {
+    return (
+      <Card>
+        <SectionTitle>Group request</SectionTitle>
+        <p className="mb-4 text-sm text-ink-2">
+          This room request belongs to a group request. Manage decisions, paperwork launch, or withdrawal from the group page.
+        </p>
+        <LinkButton href={`/requests/group/${app.groupId}`}>Open group request</LinkButton>
+      </Card>
+    );
+  }
   const s = app.status;
   if (role === "host" && (s === "submitted" || s === "conversation")) {
     return (
@@ -174,17 +196,15 @@ function NextStep({ v }: { v: ReturnType<typeof getApplication> }) {
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <ActionForm action={acceptAction.bind(null, app.id)} className="space-y-2" successToast="Request accepted">
-            <label htmlFor="acc-note" className="text-xs font-semibold text-ink-2">
-              Note to {applicant.firstName} (optional)
-            </label>
-            <input id="acc-note" name="note" className="field" placeholder="Welcome! Let's sort the papers." maxLength={200} />
+            <Field id="acc-note" label={`Note to ${applicant.firstName} (optional)`} labelClassName="text-xs font-semibold text-ink-2">
+              <Input id="acc-note" name="note" placeholder="Welcome! Let's sort the papers." maxLength={200} />
+            </Field>
             <SubmitButton className="w-full">Accept request</SubmitButton>
           </ActionForm>
           <ActionForm action={declineAction.bind(null, app.id)} className="space-y-2" successToast="Request declined">
-            <label htmlFor="dec-note" className="text-xs font-semibold text-ink-2">
-              Reason (optional, shared)
-            </label>
-            <input id="dec-note" name="note" className="field" placeholder="We chose someone with matching dates." maxLength={200} />
+            <Field id="dec-note" label="Reason (optional, shared)" labelClassName="text-xs font-semibold text-ink-2">
+              <Input id="dec-note" name="note" placeholder="We chose someone with matching dates." maxLength={200} />
+            </Field>
             <SubmitButton variant="danger" className="w-full">
               Decline
             </SubmitButton>
@@ -251,6 +271,22 @@ function NextStep({ v }: { v: ReturnType<typeof getApplication> }) {
       </Card>
     );
   }
+  if (role === "host" && allowedTransitions(s, role).includes("conversation") && s === "declined") {
+    return (
+      <Card>
+        <SectionTitle>Request declined</SectionTitle>
+        <p className="mb-4 text-sm text-ink-2">
+          Changed your mind or had a cancellation? You can reopen this request to continue the conversation with {applicant.firstName} if the room dates are still open.
+        </p>
+        <ActionForm action={reopenApplicationAction.bind(null, app.id)} className="flex flex-col gap-3 sm:flex-row sm:items-end" successToast="Request reopened">
+          <Field id="reopen-note" label={`Note to ${applicant.firstName} (optional)`} labelClassName="text-xs font-semibold text-ink-2" className="flex-1">
+            <Input id="reopen-note" name="note" placeholder="A room opened up again — are you still looking?" maxLength={200} />
+          </Field>
+          <SubmitButton variant="secondary">Reopen request</SubmitButton>
+        </ActionForm>
+      </Card>
+    );
+  }
   if (role === "applicant" && isActive(s)) {
     return (
       <Card>
@@ -302,21 +338,15 @@ function Viewings({ v, uid }: { v: ReturnType<typeof getApplication>; uid: strin
         )}
         {canPropose && (
           <ActionForm action={proposeViewingAction.bind(null, v.app.id)} className="grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-end" resetOnSuccess successToast="Viewing proposed">
-            <div>
-              <label htmlFor="mode" className="text-xs font-semibold text-ink-2">
-                Type
-              </label>
-              <select id="mode" name="mode" className="field">
+            <Field id="mode" label="Type" labelClassName="text-xs font-semibold text-ink-2">
+              <Select id="mode" name="mode">
                 <option value="video">Video call</option>
                 <option value="in_person">In person</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="scheduledAt" className="text-xs font-semibold text-ink-2">
-                Date & time (St.Gallen)
-              </label>
-              <input id="scheduledAt" name="scheduledAt" type="datetime-local" required className="field" />
-            </div>
+              </Select>
+            </Field>
+            <Field id="scheduledAt" label="Date & time (St.Gallen)" labelClassName="text-xs font-semibold text-ink-2">
+              <Input id="scheduledAt" name="scheduledAt" type="datetime-local" required />
+            </Field>
             <SubmitButton variant="secondary">Propose viewing</SubmitButton>
           </ActionForm>
         )}
